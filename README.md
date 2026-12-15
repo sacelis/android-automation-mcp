@@ -210,3 +210,7 @@ DEVICE_LEASE_TTL: 300
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+---
+
+<p align="center"><sub>Made with effort and a lot of tokens from Colombia</sub></p>
