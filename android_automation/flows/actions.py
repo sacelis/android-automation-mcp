@@ -14,8 +14,9 @@ from .. import text_entry as te
 from .. import resolver as res
 from .. import analysis as analysis
 from .. import screenshot as sc
+from ..device_errors import DeviceUnreachable, is_device_unreachable
 from ..view_tree import get_view_xml
-from ..window import get_viewport
+from ..window import get_display, get_viewport
 from .context import FlowContext
 from .assertions import evaluate_condition
 from .errors import StepFailed, ScreenUnreadable
@@ -201,7 +202,7 @@ def _swipe(cfg: dict) -> dict:
 
 def _uinput_script(name: str, w: int, h: int, frames: list, gap_ms: int) -> str:
     """The JSON command stream for ``uinput``: a virtual 2-slot touchscreen
-    whose axes are screen pixels, one inject per frame, then release; the device goes away when uinput exits."""
+    whose axes (``w`` x ``h``) are display pixels in the natural orientation, one inject per frame, then release; the device goes away when uinput exits."""
     ev = {"EV_SYN": 0, "EV_KEY": 1, "EV_ABS": 3}
     code = {"SYN_REPORT": 0, "BTN_TOUCH": 330, "ABS_MT_SLOT": 47,
             "ABS_MT_TRACKING_ID": 57, "ABS_MT_POSITION_X": 53, "ABS_MT_POSITION_Y": 54}
@@ -251,6 +252,19 @@ def _uinput_script(name: str, w: int, h: int, frames: list, gap_ms: int) -> str:
     return "\n".join(json.dumps(c) for c in cmds) + "\n"
 
 
+def _to_natural(x: int, y: int, display: dict) -> tuple[int, int]:
+    """A screen point (as in screenshots) in the display's natural orientation,
+    which is what a direct-touch device reports."""
+    w, h, rotation = display["w"], display["h"], display["rotation"]
+    if rotation == 90:
+        return h - 1 - y, x
+    if rotation == 180:
+        return w - 1 - x, h - 1 - y
+    if rotation == 270:
+        return y, w - 1 - x
+    return x, y
+
+
 def _pinch(cfg: dict) -> dict:
     """Two-finger pinch. ``direction: out`` spreads the fingers (zoom in),
     ``in`` brings them together (zoom out). Plain ``input`` has no multi-touch,
@@ -259,10 +273,13 @@ def _pinch(cfg: dict) -> dict:
     direction = cfg.get("direction", "out")
     if direction not in ("in", "out"):
         raise StepFailed("pinch: direction must be 'in' or 'out'")
-    vp = get_viewport()
-    w, h = vp.get("w", 1080), vp.get("h", 1920)
-    cx = int(cfg.get("x", vp.get("x", 0) + w // 2))
-    cy = int(cfg.get("y", vp.get("y", 0) + h // 2))
+    display = get_display()
+    if display is None:
+        raise StepFailed("pinch: could not read the display size")
+    w, h = display["w"], display["h"]
+    vp = get_viewport()  # only for the default centre: the middle of the app area
+    cx = int(cfg.get("x", vp.get("x", 0) + vp.get("w", w) // 2))
+    cy = int(cfg.get("y", vp.get("y", 0) + vp.get("h", h) // 2))
     span = int(min(w, h) * float(cfg.get("percentage", 0.5)) / 2)  # per-finger travel
     near, far = max(span // 5, 10), span
     r0, r1 = (near, far) if direction == "out" else (far, near)
@@ -271,11 +288,13 @@ def _pinch(cfg: dict) -> dict:
     frames = []
     for i in range(steps + 1):
         r = r0 + (r1 - r0) * i / steps
-        frames.append(((int(cx - r), cy), (int(cx + r), cy)))
+        frames.append((_to_natural(int(cx - r), cy, display),
+                       _to_natural(int(cx + r), cy, display)))
     gap_ms = max(dur // steps, 1)
     # Unique per run, so a device left by a failed run cannot collide.
     name = f"aamcp-pinch-{uuid.uuid4().hex[:8]}"
-    script = _uinput_script(name, w, h, frames, gap_ms)
+    natural = (h, w) if display["rotation"] in (90, 270) else (w, h)
+    script = _uinput_script(name, *natural, frames, gap_ms)
     path = f"/data/local/tmp/{name}.json"
     b64 = base64.b64encode(script.encode()).decode()
     device = _device()
@@ -305,6 +324,14 @@ _AM_ERROR_RE = re.compile(
     r"|Exception occurred|Security exception).*$")
 
 
+def mask_uri(uri: str) -> str:
+    """``uri`` with its query and fragment hidden, for anything that is reported."""
+    base, hash_sep, fragment = str(uri).partition("#")
+    base, query_sep, query = base.partition("?")
+    return (base + ("?***" if query else query_sep)
+            + ("#***" if fragment else hash_sep))
+
+
 def _open_link(uri: str, package: str | None = None) -> dict:
     """Send a VIEW intent for ``uri`` (a deeplink), optionally to one package."""
     uri = str(uri or "").strip()
@@ -314,7 +341,12 @@ def _open_link(uri: str, package: str | None = None) -> dict:
     if package:
         cmd += f" {shlex.quote(str(package))}"
     # -W waits for the launch to draw, which a cold start makes slow.
-    out = _device().shell(f"{cmd} 2>&1", timeout=3 * config.SHELL_TIMEOUT_NORMAL) or ""
+    try:
+        out = _device().shell(f"{cmd} 2>&1", timeout=3 * config.SHELL_TIMEOUT_NORMAL) or ""
+    except Exception as e:
+        # The message can quote the command, and so the whole link: drop it.
+        kind = DeviceUnreachable if is_device_unreachable(e) else StepFailed
+        raise kind(f"open_link: am start did not run ({type(e).__name__})") from None
     error = _AM_ERROR_RE.search(out)
     if error:
         if "unable to resolve" in out.lower():
@@ -323,6 +355,9 @@ def _open_link(uri: str, package: str | None = None) -> dict:
                              + " (unable to resolve intent)")
         # The intent is echoed with its data, which can carry tokens.
         line = re.sub(r"dat=\S+", "dat=...", error.group(0).replace(uri, "..."))
+        for secret in re.split(r"[?#]", uri)[1:]:  # echoed without the rest of the link
+            if len(secret) >= 3:
+                line = line.replace(secret, "***")
         raise StepFailed(f"open_link: {line.strip()[:160]}")
     activity = re.search(r"(?m)^Activity:\s*(\S+)", out)
     return {"activity": activity.group(1) if activity else "started"}

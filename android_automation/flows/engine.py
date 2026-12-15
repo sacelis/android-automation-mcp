@@ -18,7 +18,7 @@ from .actions import (
     StepFailed, _tap_label, _tap_any, _set_text, _scroll_to,
     _wait_until, _capture, _assert, _screenshot, _press_key, _launch,
     _tap_xy, _long_press, _swipe, _pinch, _scroll, _scroll_to_end,
-    _open_link, _assert_log, _device_time,
+    _open_link, _assert_log, _device_time, mask_uri,
 )
 
 DEFAULT_ARTIFACTS = Path.home() / ".android-automation" / "artifacts"
@@ -668,7 +668,7 @@ def _target(action: str, cfg: dict) -> str:
                 "uri", "pattern", "package"):
         v = cfg.get(key)
         if v:
-            return str(v)
+            return mask_uri(v) if key == "uri" else str(v)
     labels = cfg.get("labels")
     if labels:
         return " | ".join(str(x) for x in labels)
@@ -866,7 +866,7 @@ def _describe_step(step: dict) -> str:
     for key in ("label", "key", "values", "labels", "flow", "uri", "pattern", "package"):
         value = cfg.get(key)
         if value:
-            bits.append(f"{key}={value}")
+            bits.append(f"{key}={mask_uri(value) if key == 'uri' else value}")
     if action == "wait" and cfg.get("seconds"):
         bits.append(f"seconds={cfg['seconds']}")
     text = f"{action} " + " ".join(str(b) for b in bits)

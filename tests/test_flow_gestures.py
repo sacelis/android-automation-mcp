@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+from android_automation import window
 from android_automation.flows import actions
 from android_automation.flows.actions import StepFailed
 from android_automation.flows.inline import steps_to_flow
@@ -40,6 +41,7 @@ def dev(monkeypatch):
     d = FakeDevice()
     monkeypatch.setattr(actions, "_device", lambda: d)
     monkeypatch.setattr(actions, "get_viewport", lambda: {"x": 0, "y": 0, "w": 1000, "h": 2000})
+    monkeypatch.setattr(actions, "get_display", lambda: {"w": 1000, "h": 2000, "rotation": 0})
     return d
 
 
@@ -141,6 +143,7 @@ def test_pinch_fails_clearly_when_uinput_unavailable(monkeypatch):
     d = FakeDevice(uinput_out="/system/bin/sh: uinput: inaccessible or not found\nuinput-rc=127\n")
     monkeypatch.setattr(actions, "_device", lambda: d)
     monkeypatch.setattr(actions, "get_viewport", lambda: {"w": 1000, "h": 2000})
+    monkeypatch.setattr(actions, "get_display", lambda: {"w": 1000, "h": 2000, "rotation": 0})
     with pytest.raises(StepFailed, match="uinput unavailable or failed"):
         actions._pinch({})
     assert d.cmds[-1].startswith("rm -f ")  # temp file still removed
@@ -150,9 +153,77 @@ def test_pinch_shell_error_is_step_failure_and_cleans_up(monkeypatch):
     d = FakeDevice(fail_on="uinput ")
     monkeypatch.setattr(actions, "_device", lambda: d)
     monkeypatch.setattr(actions, "get_viewport", lambda: {"w": 1000, "h": 2000})
+    monkeypatch.setattr(actions, "get_display", lambda: {"w": 1000, "h": 2000, "rotation": 0})
     with pytest.raises(StepFailed, match="uinput failed"):
         actions._pinch({})
     assert d.cmds[-1].startswith("rm -f ")
+
+
+def _touches(cmds):
+    """The (x, y) points of the first inject, per slot."""
+    events = next(c for c in cmds if c["command"] == "inject")["events"]
+    triples = [tuple(events[i:i + 3]) for i in range(0, len(events), 3)]
+    xs = [v for t, c, v in triples if (t, c) == (3, 53)]
+    ys = [v for t, c, v in triples if (t, c) == (3, 54)]
+    return list(zip(xs, ys))
+
+
+def _maxima(cmds):
+    info = {a["code"]: a["info"]["maximum"] for a in cmds[0]["abs_info"]}
+    return info[53], info[54]
+
+
+def test_pinch_axes_are_the_display_not_the_app_area(dev, monkeypatch):
+    monkeypatch.setattr(actions, "get_display", lambda: {"w": 1080, "h": 1920, "rotation": 0})
+    monkeypatch.setattr(actions, "get_viewport",
+                        lambda: {"x": 0, "y": 128, "w": 1080, "h": 1729})
+    actions._pinch({"x": 540, "y": 900})
+    assert _maxima(_stream(dev)) == (1079, 1919)
+    assert [y for _, y in _touches(_stream(dev))] == [900, 900]
+    dev.cmds.clear()
+    assert actions._pinch({})["y"] == 128 + 1729 // 2  # default centre: app area
+
+
+# Screen (200, 300) on a 1080x1920 panel; the fingers are level on screen.
+@pytest.mark.parametrize("rotation,screen,expected", [
+    (90, (1920, 1080), lambda sx: (1079 - 300, sx)),
+    (180, (1080, 1920), lambda sx: (1079 - sx, 1919 - 300)),
+    (270, (1920, 1080), lambda sx: (300, 1919 - sx)),
+])
+def test_pinch_on_rotated_display_uses_natural_coordinates(
+        dev, monkeypatch, rotation, screen, expected):
+    monkeypatch.setattr(actions, "get_display",
+                        lambda: {"w": screen[0], "h": screen[1], "rotation": rotation})
+    d = actions._pinch({"x": 200, "y": 300})
+    cmds = _stream(dev)
+    assert (d["x"], d["y"]) == (200, 300)  # reported as the caller gave them
+    assert _maxima(cmds) == (1079, 1919)
+    half = d["from"] // 2
+    assert _touches(cmds) == [expected(200 - half), expected(200 + half)]
+
+
+@pytest.mark.parametrize("dump,size,expected", [
+    ("  init=1080x1920 420dpi cur=1920x1080 app=1794x1080\n"
+     "  overrideConfig={ mDisplayRotation=ROTATION_90 }\n", "", (1920, 1080, 90)),
+    ("  init=1440x2560 560dpi base=1080x1920 cur=1080x1920\n"
+     "  mDisplayRotation=ROTATION_0\n", "", (1080, 1920, 0)),
+    ("", "Physical size: 1440x2560\nOverride size: 1080x1920\n", (1080, 1920, 0)),
+])
+def test_get_display(monkeypatch, dump, size, expected):
+    class Dev:
+        def shell(self, cmd, timeout=None):
+            return dump if cmd.startswith("dumpsys") else size
+
+    monkeypatch.setattr(window, "get_device", Dev)
+    d = window.get_display()
+    assert (d["w"], d["h"], d["rotation"]) == expected
+
+
+def test_pinch_fails_without_a_display_size(dev, monkeypatch):
+    monkeypatch.setattr(actions, "get_display", lambda: None)
+    with pytest.raises(StepFailed, match="display size"):
+        actions._pinch({})
+    assert dev.cmds == []
 
 
 def test_scroll_to_end_stops_when_nothing_moves(monkeypatch):
