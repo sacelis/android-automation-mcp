@@ -847,8 +847,8 @@ def _build_tool_defs() -> list:
         ),
         Tool(
             name="list_flows",
-            description="Flow index across the search dirs: inputs, outputs, starts_on/ends_on, uses, steps, suite. Reads files only.",
-            inputSchema={"type": "object", "properties": {}},
+            description="Flow index across the search dirs (or only dir): inputs, outputs, starts_on/ends_on, uses, steps, suite. Reads files only.",
+            inputSchema={"type": "object", "properties": {"dir": {"type": "string", "description": "Folder to index instead of the search dirs (recursive)"}}},
         ),
         Tool(
             name="validate_flow",

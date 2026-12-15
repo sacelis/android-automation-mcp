@@ -98,7 +98,7 @@ See [DEVICES.md](DEVICES.md#starting-an-emulator). `setup`, `dismiss_dialogs` an
 |---|---|
 | `run_flow` | Run a YAML flow by name or path, with `inputs`. Per-step report. |
 | `run_flow_with_recovery` | Run a flow with a recovery loop for failed steps. |
-| `list_flows` | The flow index: name, path, description, inputs, outputs, `starts_on`/`ends_on`, `uses`, step count and `suite` for every flow in the search directories. Reads files only, no device. |
+| `list_flows` | The flow index: name, path, description, inputs, outputs, `starts_on`/`ends_on`, `uses`, step count and `suite` for every flow in the search directories. Optional `dir` indexes only that folder (recursive; paths relative to it). Reads files only, no device. |
 | `validate_flow` | Parse and schema-check a flow without touching a device. |
 | `new_flow` | Scaffold a flow file with `starts_on`, `ends_on` and `outputs` placeholders. |
 
