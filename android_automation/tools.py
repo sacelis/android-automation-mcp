@@ -1932,23 +1932,63 @@ def _use_http_emulator() -> bool:
     return bool(config.EMULATOR_API_URL)
 
 
-def handle_start_emulator(args: dict) -> list:
-    if _use_http_emulator():
-        try:
-            info = dev.api_start(config.EMULATOR_SESSION)
-        except RuntimeError as exc:
-            return [TextContent(type="text", text=f"Failed to start emulator: {exc}")]
-        config.EMULATOR_SERIAL = info["serial"]
-        client = dev.get_client()
-        dev.wait_for_device(client, info["serial"])
-        return [TextContent(type="text", text=to_json({"status": "started", "serial": info["serial"], "port": info["port"]}))]
+def _start_failed(reason: str) -> list:
+    return [TextContent(type="text", text=to_json(
+        {"status": "failed", "reason": f"Failed to start emulator: {reason}"}))]
+
+
+def _start_local(args: dict, wait: float) -> list:
     try:
         avd = emu_local.choose_avd(str(args.get("avd") or ""))
-        info = emu_local.start(avd)
+        info = emu_local.start(avd, timeout=wait)
     except emu_local.EmulatorError as exc:
-        return [TextContent(type="text", text=f"Failed to start emulator: {exc}")]
+        return _start_failed(str(exc))
+    if info.get("serial"):
+        config.EMULATOR_SERIAL = info["serial"]
+    return [TextContent(type="text", text=to_json(info))]
+
+
+def _http_start_problem(info: Any) -> str:
+    """Why the HTTP service's /start answer is unusable, or "" when it is fine."""
+    if not isinstance(info, dict) or not info.get("serial"):
+        return "the emulator service returned no serial"
+    if str(info.get("status", "")).lower() == "dead" or ("pid" in info and not info["pid"]):
+        return "the emulator service session is dead (no running emulator process)"
+    return ""
+
+
+def handle_start_emulator(args: dict) -> list:
+    """Boot an emulator without ever blocking past EMULATOR_START_DEADLINE (#2).
+
+    Result `status`: booted, booting (still coming up; confirm with
+    list_devices) or failed (with `reason`).
+    """
+    wait = max(1, min(config.BOOT_TIMEOUT, config.START_DEADLINE))
+    if not _use_http_emulator():
+        return _start_local(args, wait)
+    deadline = time.monotonic() + wait
+    try:
+        info = dev.api_start(config.EMULATOR_SESSION, timeout=wait)
+        problem = _http_start_problem(info)
+    except RuntimeError as exc:
+        problem = str(exc)
+    if problem:
+        if emu_local.find_emulator_binary():
+            # The service cannot boot it; the local SDK can.
+            return _start_local(args, max(1, deadline - time.monotonic()))
+        return _start_failed(f"{problem}. Unset EMULATOR_API_URL to use the local "
+                             "Android SDK emulator, or fix the service.")
     config.EMULATOR_SERIAL = info["serial"]
-    return [TextContent(type="text", text=to_json({"status": "started", **info}))]
+    serial = info["serial"]
+    result = {"serial": serial, "port": info.get("port")}
+    try:
+        dev.wait_for_device(dev.get_client(), serial,
+                            timeout=max(1, deadline - time.monotonic()))
+    except RuntimeError:
+        return [TextContent(type="text", text=to_json({
+            "status": "booting", **result,
+            "message": f"{serial} was still booting after {wait:g}s. Confirm with list_devices."}))]
+    return [TextContent(type="text", text=to_json({"status": "booted", **result}))]
 
 
 def handle_stop_emulator(args: dict) -> list:

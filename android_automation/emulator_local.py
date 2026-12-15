@@ -120,20 +120,26 @@ def _extra_args() -> list[str]:
 
 def start(avd: str, extra_args: list[str] | None = None,
           timeout: float | None = None) -> dict:
-    """Boot `avd` detached and wait for `sys.boot_completed`.
+    """Boot `avd` detached and wait up to the start deadline for `sys.boot_completed`.
 
-    Returns {"serial", "avd", "boot_seconds", "log"}. Raises EmulatorError on an
-    unknown AVD, a missing binary, an early exit, or a boot timeout.
+    The wait is `timeout` (default EMULATOR_BOOT_TIMEOUT) capped by
+    EMULATOR_START_DEADLINE, so the MCP call never blocks past the client limit (#2).
+    Returns {"status": "booted"|"booting", "serial", "avd", "boot_seconds", "log"}.
+    "booting" means the emulator process is alive but not booted yet (`serial` is
+    None until adb lists it); confirm with list_devices. Raises EmulatorError on an
+    unknown AVD, a missing binary or an early exit.
     """
     binary = _require_binary()
     _check_known(avd, list_avds())
     if timeout is None:
         timeout = config.BOOT_TIMEOUT
+    timeout = max(1, min(timeout, config.START_DEADLINE))
     if extra_args is None:
         extra_args = _extra_args()
 
     log_path = Path(config.SCREENSHOT_DIR) / f"emulator-{avd}.log"
     before = set(_emulator_serials())
+    seen_new: str | None = None
     started = time.monotonic()
     proc = _spawn([binary, "-avd", avd, *extra_args], log_path)
 
@@ -143,17 +149,22 @@ def start(avd: str, extra_args: list[str] | None = None,
             raise EmulatorError(f"The emulator for AVD '{avd}' exited with code "
                                 f"{proc.returncode} before booting. See {log_path}.")
         for serial, state in _emulator_serials().items():
-            if serial in before or state != "device":
+            if serial in before:
+                continue
+            seen_new = serial
+            if state != "device":
                 continue
             if _boot_completed(serial):
-                return {"serial": serial, "avd": avd,
+                return {"status": "booted", "serial": serial, "avd": avd,
                         "boot_seconds": round(time.monotonic() - started, 1),
                         "log": str(log_path)}
         if time.monotonic() >= deadline:
-            raise EmulatorError(
-                f"AVD '{avd}' did not finish booting within {timeout:g}s. The emulator "
-                f"may still be running; check {log_path}, use emulator(action=\"stop\") "
-                "to stop it, or raise EMULATOR_BOOT_TIMEOUT.")
+            return {"status": "booting", "serial": seen_new, "avd": avd,
+                    "boot_seconds": round(time.monotonic() - started, 1),
+                    "log": str(log_path),
+                    "message": (f"AVD '{avd}' was still booting after {timeout:g}s. The emulator "
+                                "keeps running; confirm with list_devices, or use "
+                                "emulator(action=\"stop\") to stop it.")}
         time.sleep(2)
 
 

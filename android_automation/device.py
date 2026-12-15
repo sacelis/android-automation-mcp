@@ -459,6 +459,8 @@ def _api_request(method: str, path: str, timeout: int = 180) -> dict:
             f"Cannot reach emulator API at {config.EMULATOR_API_URL}: {exc.reason}. "
             "Check EMULATOR_API_URL, or unset it to use the local Android SDK emulator."
         )
+    except (TimeoutError, OSError) as exc:  # socket timeout while reading the response
+        raise RuntimeError(f"Emulator API at {config.EMULATOR_API_URL} did not answer in {timeout}s: {exc}")
     except json.JSONDecodeError:
         raise RuntimeError(f"Invalid JSON from emulator API at {url}")
 
@@ -467,9 +469,11 @@ def api_list() -> list[dict]:
     return _api_request("GET", "/list", timeout=10)
 
 
-def api_start(session: str) -> dict:
+def api_start(session: str, timeout: float | None = None) -> dict:
     from urllib.parse import quote
-    return _api_request("POST", f"/start?session={quote(session)}", timeout=config.BOOT_TIMEOUT + 30)
+    if timeout is None:
+        timeout = min(config.BOOT_TIMEOUT, config.START_DEADLINE)
+    return _api_request("POST", f"/start?session={quote(session)}", timeout=max(1, timeout))
 
 
 def api_stop(session: str) -> dict:

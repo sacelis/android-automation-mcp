@@ -211,7 +211,7 @@ def test_spawn_is_detached_with_log_file(monkeypatch, tmp_path):
 def test_start_tool_returns_serial(monkeypatch, sdk):
     monkeypatch.setattr(config, "EMULATOR_SERIAL", "")
     body = json.loads(tools.handle_start_emulator({"avd": "Pixel_7"})[0].text)
-    assert body["status"] == "started"
+    assert body["status"] == "booted"
     assert body["serial"] == "emulator-5554"
     assert config.EMULATOR_SERIAL == "emulator-5554"
 
@@ -219,19 +219,18 @@ def test_start_tool_returns_serial(monkeypatch, sdk):
 # ── boot timeout ────────────────────────────────────────────────────────
 
 
-def test_boot_timeout_raises_clear_error(sdk):
+def test_boot_timeout_returns_booting(sdk):
     sdk.boots = False  # the new serial never reports sys.boot_completed=1
-    with pytest.raises(emu.EmulatorError) as ei:
-        emu.start("Pixel_7", timeout=10)
-    msg = str(ei.value)
-    assert "did not finish booting within 10s" in msg
-    assert "EMULATOR_BOOT_TIMEOUT" in msg
+    info = emu.start("Pixel_7", timeout=10)
+    assert info["status"] == "booting"
+    assert info["serial"] == "emulator-5554"
+    assert "list_devices" in info["message"]
 
 
 def test_boot_timeout_when_no_new_serial_appears(sdk):
     sdk.new_serial = None
-    with pytest.raises(emu.EmulatorError, match="did not finish booting"):
-        emu.start("Pixel_7", timeout=5)
+    info = emu.start("Pixel_7", timeout=5)
+    assert info["status"] == "booting" and info["serial"] is None
 
 
 def test_early_emulator_exit_is_reported(monkeypatch, sdk):
@@ -286,13 +285,13 @@ def test_http_used_when_url_set(monkeypatch, sdk):
     monkeypatch.setattr(config, "EMULATOR_API_URL", "http://127.0.0.1:9999")
     seen = {}
 
-    def fake_api_start(session):
+    def fake_api_start(session, timeout=None):
         seen["session"] = session
-        return {"serial": "emulator-5560", "port": 5560}
+        return {"serial": "emulator-5560", "port": 5560, "pid": 7}
 
     monkeypatch.setattr(dev, "api_start", fake_api_start)
     monkeypatch.setattr(dev, "get_client", lambda: object())
-    monkeypatch.setattr(dev, "wait_for_device", lambda client, serial: None)
+    monkeypatch.setattr(dev, "wait_for_device", lambda client, serial, timeout=120: None)
     body = json.loads(tools.handle_start_emulator({"avd": "Pixel_7"})[0].text)
     assert seen["session"] == config.EMULATOR_SESSION
     assert body["serial"] == "emulator-5560"
@@ -310,3 +309,88 @@ def test_default_api_url_is_empty(monkeypatch):
 def test_list_action_returns_avds(sdk):
     text = tools.handle_emulator({"action": "list"})[0].text
     assert '"Pixel_7"' in text and '"Pixel_8"' in text
+
+
+# ── start never blocks past the deadline (#2) ───────────────────────────
+
+
+def test_start_deadline_caps_boot_timeout(monkeypatch, sdk):
+    monkeypatch.setattr(config, "BOOT_TIMEOUT", 600)
+    monkeypatch.setattr(config, "START_DEADLINE", 20)
+    sdk.boots = False
+    info = emu.start("Pixel_7")
+    assert info["status"] == "booting"
+    assert sdk.clock.now - 1000.0 <= 24  # 20s deadline plus one poll step
+
+
+def test_start_tool_never_booting_returns_booting(monkeypatch, sdk):
+    monkeypatch.setattr(config, "START_DEADLINE", 10)
+    sdk.boots = False
+    body = json.loads(tools.handle_start_emulator({"avd": "Pixel_7"})[0].text)
+    assert body["status"] == "booting"
+
+
+def test_start_tool_failure_is_structured(monkeypatch, sdk):
+    monkeypatch.setattr(emu, "find_emulator_binary", lambda: None)
+    body = json.loads(tools.handle_start_emulator({"avd": "Pixel_7"})[0].text)
+    assert body["status"] == "failed" and "ANDROID_SDK_ROOT" in body["reason"]
+
+
+def _http(monkeypatch, sdk, start):
+    monkeypatch.setattr(config, "EMULATOR_API_URL", "http://127.0.0.1:9999")
+    monkeypatch.setattr(dev, "api_start", start)
+    monkeypatch.setattr(dev, "get_client", lambda: object())
+
+
+def test_http_dead_session_falls_back_to_local_sdk(monkeypatch, sdk):
+    _http(monkeypatch, sdk, lambda session, timeout=None: {"serial": "emulator-5554", "port": 5554,
+                                                            "pid": None, "status": "dead"})
+    body = json.loads(tools.handle_start_emulator({"avd": "Pixel_7"})[0].text)
+    assert body["status"] == "booted"
+    assert any(c[0] == "SPAWN" for c in sdk.calls)
+
+
+def test_http_dead_session_without_sdk_fails_clearly(monkeypatch, sdk):
+    _http(monkeypatch, sdk, lambda session, timeout=None: {"serial": "emulator-5554", "pid": None})
+    monkeypatch.setattr(emu, "find_emulator_binary", lambda: None)
+    body = json.loads(tools.handle_start_emulator({"avd": "Pixel_7"})[0].text)
+    assert body["status"] == "failed"
+    assert "dead" in body["reason"] and "EMULATOR_API_URL" in body["reason"]
+
+
+def test_http_error_falls_back(monkeypatch, sdk):
+    def boom(session, timeout=None):
+        raise RuntimeError("Cannot reach emulator API")
+    _http(monkeypatch, sdk, boom)
+    assert json.loads(tools.handle_start_emulator({"avd": "Pixel_7"})[0].text)["status"] == "booted"
+
+
+def test_http_no_serial_falls_back(monkeypatch, sdk):
+    _http(monkeypatch, sdk, lambda session, timeout=None: {})
+    assert json.loads(tools.handle_start_emulator({"avd": "Pixel_7"})[0].text)["status"] == "booted"
+
+
+def test_http_never_booting_device_returns_booting(monkeypatch, sdk):
+    _http(monkeypatch, sdk, lambda session, timeout=None: {"serial": "emulator-5560", "port": 5560, "pid": 42})
+    seen = {}
+
+    def never(client, serial, timeout=120):
+        seen["timeout"] = timeout
+        raise RuntimeError("Timed out")
+
+    monkeypatch.setattr(dev, "wait_for_device", never)
+    monkeypatch.setattr(config, "START_DEADLINE", 30)
+    body = json.loads(tools.handle_start_emulator({})[0].text)
+    assert body["status"] == "booting" and body["serial"] == "emulator-5560"
+    assert seen["timeout"] <= 30
+
+
+def test_api_request_socket_timeout_is_runtime_error(monkeypatch):
+    monkeypatch.setattr(config, "EMULATOR_API_URL", "http://127.0.0.1:9")
+
+    def slow(*a, **k):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(dev.urllib.request, "urlopen", slow)
+    with pytest.raises(RuntimeError, match="did not answer"):
+        dev.api_start("s", timeout=1)

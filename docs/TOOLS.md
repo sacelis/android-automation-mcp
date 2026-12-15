@@ -78,7 +78,8 @@ device. It does not interpret images.
 `emulator(action="start", avd=<name>)` boots an AVD with the Android SDK on this
 machine and returns its serial once it has booted. The AVD defaults to
 `EMULATOR_AVD`, or to the only AVD defined. `emulator(action="list")` lists the
-AVDs. `emulator(action="stop", serial=<serial>)` stops one with `adb emu kill`.
+AVDs. `start` returns `status` `booted`, `booting` (confirm with `list_devices`) or
+`failed`; it never blocks past `EMULATOR_START_DEADLINE`. `emulator(action="stop", serial=<serial>)` stops one with `adb emu kill`.
 Set `EMULATOR_API_URL` only if you run your own HTTP service for start and stop.
 See [DEVICES.md](DEVICES.md#starting-an-emulator). `setup`, `dismiss_dialogs` and
 `disable_animations` work on any connected device.

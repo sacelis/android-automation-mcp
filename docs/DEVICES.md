@@ -44,14 +44,19 @@ never a side effect of another tool.
   found, set `ANDROID_SDK_ROOT` to your SDK.
 - Pick the AVD with `avd=<name>`, or set `EMULATOR_AVD`. With exactly one AVD
   defined, that one is used. `emulator(action="list")` shows the AVDs.
-- The emulator starts detached and the call returns its serial once
-  `sys.boot_completed` is `1`, or fails after `EMULATOR_BOOT_TIMEOUT` seconds.
+- The emulator starts detached and the call waits for `sys.boot_completed` for at
+  most `min(EMULATOR_BOOT_TIMEOUT, EMULATOR_START_DEADLINE)` seconds (default 90),
+  so it never blocks past the client limit. The result `status` is `booted`
+  (`serial` is ready), `booting` (still coming up, the emulator keeps running:
+  confirm with `list_devices`) or `failed` (with `reason`).
   The emulator's output goes to `emulator-<avd>.log` in `SCREENSHOT_DIR`.
 - `EMULATOR_EXTRA_ARGS` adds flags to every start, for example
   `-no-snapshot -gpu swiftshader_indirect`.
 - `emulator(action="stop", serial=...)` runs `adb -s <serial> emu kill`.
 - Set `EMULATOR_API_URL` only if you run your own HTTP service that starts
-  emulators. When it is set, start and stop use that service instead.
+  emulators. When it is set, start and stop use that service instead. If the
+  service errors, answers with no serial or a dead session (no pid), start falls
+  back to the local SDK when one is found, else fails with that reason.
 
 ### Screen wake and power
 

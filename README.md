@@ -190,7 +190,8 @@ DEVICE_LEASE_TTL: 300
 | `ANDROID_AUTOMATION_SESSION_TTL` | `43200` | Seconds without a call before a client session loses its device selection. |
 | `SCREEN_ON_TIMEOUT` | `300` | Screen timeout (seconds) applied while a physical device is in use. |
 | `SWIPE_DURATION` | `100` | Duration in ms of the swipe used to wake or unlock the screen. |
-| `EMULATOR_BOOT_TIMEOUT` | `180` | Seconds to wait for `emulator(action="start")` to finish booting. |
+| `EMULATOR_BOOT_TIMEOUT` | `180` | Seconds to wait for an emulator to finish booting. |
+| `EMULATOR_START_DEADLINE` | `90` | Most seconds `emulator(action="start")` blocks; past it returns `booting` (confirm with `list_devices`). |
 | `EMULATOR_AVD` | unset | AVD that `emulator(action="start")` boots when no `avd` is given. Unset with one AVD defined: that one is used. |
 | `EMULATOR_EXTRA_ARGS` | unset | Extra flags for the SDK `emulator` binary on every start, e.g. `-no-snapshot`. |
 | `EMULATOR_API_URL` | unset | Optional HTTP service for `emulator(action="start"/"stop")`. Unset: the local SDK emulator is used. See [docs/DEVICES.md](docs/DEVICES.md#starting-an-emulator). |
