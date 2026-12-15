@@ -24,6 +24,7 @@ class FlowDef:
     outputs: list = field(default_factory=list)         # vars copied to the caller after `use`
     max_steps: Optional[int] = None                     # per-flow size limit (warning only)
     continue_on_failure: bool = False                   # suites only: go on after a failed piece
+    covers: list = field(default_factory=list)          # path globs, for the CLI's change selection
 
     def to_dict(self) -> dict:
         d = {
@@ -42,6 +43,8 @@ class FlowDef:
             d["outputs"] = self.outputs
         if self.max_steps is not None:
             d["max_steps"] = self.max_steps
+        if self.covers:
+            d["covers"] = self.covers
         return d
 
 

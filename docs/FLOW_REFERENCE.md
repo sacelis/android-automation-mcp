@@ -57,6 +57,10 @@ on_error:
   - screenshot: { to: "failure_${flow_error}.png" }
 ```
 
+Optional top-level `covers:` (a list of path globs, relative to the git
+repository root) names the sources a flow tests. Only the command line's change
+selection reads it (see [FLOWS.md](FLOWS.md#from-the-command-line-and-ci)).
+
 ## Step actions
 
 | Action | Config | Notes |

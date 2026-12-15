@@ -49,6 +49,9 @@ dependencies = [
 # The server runs without these (they degrade to text/raw screenshots).
 images = ["Pillow>=10.0.0"]
 
+[project.scripts]
+android-automation = "android_automation.cli:main"
+
 [project.urls]
 Homepage = "https://github.com/sacelis/android-automation-mcp"
 Repository = "https://github.com/sacelis/android-automation-mcp"
