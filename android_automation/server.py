@@ -827,7 +827,7 @@ def _build_tool_defs() -> list:
                     "artifacts_dir": {"type": "string", "description": "Screenshot/log dir (default: per-run)"},
                     "resume_from": {"type": "integer", "description": "Resume from this step index"},
                     "recovery_action": {"type": "object", "description": "{action, params} applied before retrying"},
-                    "test_patch": {"type": "array", "description": "Patch ops applied to the in-memory flow for this run only (the file is never written). In a suite, step_path [piece, step] targets a step inside a piece"},
+                    "test_patch": {"type": "array", "description": "Patch ops applied to the in-memory flow for this run only (the file is never written). In a suite, give step_path [piece, step] alone (no step_index) to target a step inside a piece"},
                     "recovery_context": {"type": "object", "description": "recovery_context from a needs_recovery result (carries vars captured so far)"},
                 },
                 "required": ["path_or_name"],
@@ -842,7 +842,7 @@ def _build_tool_defs() -> list:
                 recovery_context={"type": "object", "description": "recovery_context from previous needs_recovery result (pass unchanged)"},
                 max_iterations={"type": "integer", "description": "Max recovery resumes (default 5, hard max 10); enforced server-side"},
                 recovery_action={"type": "object", "description": "Recovery action: {action: tap|scroll_to|set_text|press_key|tap_any|swipe|wait|skip, params: {...}}"},
-                test_patch={"type": "array", "items": {"type": "object"}, "description": "Patch ops {op, step_index, ...}: replace_step (step), update_step (fields), insert_step (step, before?), remove_step, skip_step. In a suite, step_path [piece, step] replaces step_index to edit a step inside a piece"},
+                test_patch={"type": "array", "items": {"type": "object"}, "description": "Patch ops {op, step_index, ...}: replace_step (step), update_step (fields), insert_step (step, before?), remove_step, skip_step. In a suite, give step_path [piece, step] alone, without step_index (sending both is an error), to edit a step inside a piece"},
             ),
         ),
         Tool(

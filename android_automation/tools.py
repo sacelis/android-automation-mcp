@@ -2460,7 +2460,7 @@ def handle_run_flow(args: dict) -> list:
                               resume_from=resume_from, recovery_action=recovery_action,
                               test_patch=test_patch, run_id=run_id,
                               max_iterations=args.get("max_iterations"),
-                              recovery=bool(args.get("recovery")) or resume_from is not None,
+                              recovery=bool(args.get("recovery")) or resume_from is not None or bool(run_id),
                               validated=True)
         return [TextContent(type="text", text=to_json(result.to_dict()))]
     except Exception as exc:

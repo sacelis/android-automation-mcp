@@ -5,6 +5,9 @@
 - Examples: `settings_wifi_toggle` declares `ends_on` (the Internet page). The example suite and every example flow validate with no warnings (#6).
 - Warnings: a used flow whose first step is `launch`, or a `use` of such a flow, no longer gets the "no starts_on" warning, because it starts its app from any screen.
 - `list_flows` takes an optional `dir` to index only that folder (recursive); a missing folder or a file is an error.
+- Fix (#4): resuming a suite paused inside a piece re-ran the whole suite when the resume sent the run's `run_id` without the index (`failed_step_index` / `resume_from`). The run record already holds the paused index, so a bare `run_id` now resumes at the paused piece step, and the `run_flow` tool treats it as a resume too. An unknown `run_id` still fails and never starts over.
+- Fix (#4): a resumed result carries `resume_from` (the index the call resumed at); it was `null` on a passing resume.
+- Docs and tool schema: for a suite piece, `test_patch` takes `step_path: [piece, step]` alone. Sending `step_index` with it is refused (`give step_path or step_index, not both`); the schema text no longer suggests `step_index` for pieces.
 
 ## 2.2.0 (2026-12-15)
 

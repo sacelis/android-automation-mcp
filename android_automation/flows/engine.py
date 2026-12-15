@@ -100,6 +100,13 @@ def run_flow(
 
     from .. import recovery as rec
 
+    # A resume is named by its run record. A caller that sends the run_id but no
+    # index still resumes where the run paused: the record holds that index. An
+    # unknown run_id fails below (unknown_run_message), it never starts over.
+    if resume_from is None and run_id:
+        found = rec.get_run(run_id)
+        resume_from = found.get("resume_index", 0) if found is not None else 0
+
     is_resume = resume_from is not None
     run: dict | None = None          # server-side run record (see recovery.py)
     prefailure: dict | None = None
@@ -202,6 +209,8 @@ def run_flow(
     start = time.time()
     result = FlowResult(name=flow.name, artifacts_dir=str(run_dir),
                         source_path=flow.source_path)
+    if is_resume and run is not None:
+        result.resume_from = int(resume_from)   # where this call resumed
 
     failed_path = str(state.get("failed_path") or "")
     block_rerun = (prefailure is None and is_resume
@@ -358,6 +367,7 @@ def run_flow(
         rc["vars"] = run["vars"]   # informational; the server record is what resume uses
         result.recovery_context = rc
         result.resume_from = recovery_ctx.failed_step_index
+        run["resume_index"] = int(result.resume_from)   # the index a bare run_id resumes at
     elif failed:
         result.status = "error" if fatal else "failed"
         ctx.set("flow_error", flow.name)
