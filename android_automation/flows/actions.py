@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 
@@ -143,6 +144,153 @@ def _scroll_to(label: str, direction: str = "down", max_scrolls: int = 8,
         tapped = True
     return {"label": label, "x": r.x, "y": r.y, "scrolls": scrolls, "tapped": tapped,
             "tiebreak": r.tiebreak}
+
+
+def _tap_xy(x: int, y: int) -> dict:
+    _device().shell(f"input tap {int(x)} {int(y)}", timeout=config.SHELL_TIMEOUT_FAST)
+    return {"x": int(x), "y": int(y)}
+
+
+def _long_press(label, x, y, duration_ms: int = 1000) -> dict:
+    """Press and hold an element (by label) or a point (x, y)."""
+    tiebreak = None
+    if label:
+        r = res.resolve(label, strict=True)
+        _check_readable(r)
+        if not r.found:
+            raise StepFailed(f"long_press: '{label}' not found ({r.reason})")
+        if r.ambiguous:
+            raise StepFailed(f"long_press: '{label}' ambiguous ({r.matches} matches)"
+                             " — use a more specific label")
+        x, y, tiebreak = r.x, r.y, r.tiebreak
+        target = f"'{label}'"
+    else:
+        target = f"({x},{y})"
+    _device().shell(f"input swipe {int(x)} {int(y)} {int(x)} {int(y)} {duration_ms}",
+                    timeout=config.SHELL_TIMEOUT_NORMAL)
+    return {"target": target, "x": x, "y": y, "duration_ms": duration_ms,
+            "tiebreak": tiebreak}
+
+
+def _swipe(cfg: dict) -> dict:
+    """Swipe between two points, or in a direction across the screen.
+
+    ``direction`` is the way the FINGER moves (``left`` = a carousel advances),
+    the opposite of ``scroll`` where ``direction`` is the way the content goes.
+    """
+    dur = int(cfg.get("duration_ms", 300))
+    if all(k in cfg for k in ("x1", "y1", "x2", "y2")):
+        x1, y1, x2, y2 = (int(cfg[k]) for k in ("x1", "y1", "x2", "y2"))
+    else:
+        vp = get_viewport()
+        vx, vy = vp.get("x", 0), vp.get("y", 0)
+        w, h = vp.get("w", 1080), vp.get("h", 1920)
+        cx, cy = vx + w // 2, vy + h // 2
+        frac = float(cfg.get("percentage", 0.5))
+        dx = {"left": -1, "right": 1}.get(cfg["direction"], 0) * int(w * frac / 2)
+        dy = {"up": -1, "down": 1}.get(cfg["direction"], 0) * int(h * frac / 2)
+        x1, y1, x2, y2 = cx - dx, cy - dy, cx + dx, cy + dy
+    _device().shell(f"input swipe {x1} {y1} {x2} {y2} {dur}",
+                    timeout=config.SHELL_TIMEOUT_NORMAL)
+    return {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "duration_ms": dur}
+
+
+def _touch_device(device) -> tuple[str, int, int]:
+    """(event node, max X, max Y) of the multi-touch screen, from `getevent -p`."""
+    out = device.shell("getevent -p", timeout=config.SHELL_TIMEOUT_NORMAL)
+    for block in re.split(r"(?=add device \d+:)", out):
+        m = re.match(r"add device \d+: (\S+)", block)
+        mx = re.search(r"0035\s*:.*?max (\d+)", block)
+        my = re.search(r"0036\s*:.*?max (\d+)", block)
+        if m and mx and my:
+            return m.group(1), int(mx.group(1)), int(my.group(1))
+    raise StepFailed("pinch: no multi-touch input device found on this device")
+
+
+_SENDEVENT_ERR = re.compile(r"permission denied|not permitted|no such file|inaccessible|not found|invalid", re.I)
+
+
+def _pinch(cfg: dict) -> dict:
+    """Two-finger pinch. ``direction: out`` spreads the fingers (zoom in),
+    ``in`` brings them together (zoom out). Needs multi-touch event injection,
+    which plain ``input`` lacks, so it writes raw events with ``sendevent``."""
+    direction = cfg.get("direction", "out")
+    if direction not in ("in", "out"):
+        raise StepFailed("pinch: direction must be 'in' or 'out'")
+    vp = get_viewport()
+    w, h = vp.get("w", 1080), vp.get("h", 1920)
+    cx = int(cfg.get("x", vp.get("x", 0) + w // 2))
+    cy = int(cfg.get("y", vp.get("y", 0) + h // 2))
+    span = int(min(w, h) * float(cfg.get("percentage", 0.5)) / 2)  # per-finger travel
+    near, far = max(span // 5, 10), span
+    r0, r1 = (near, far) if direction == "out" else (far, near)
+    dur = int(cfg.get("duration_ms", 400))
+    steps = max(int(cfg.get("steps", 10)), 2)
+    device = _device()
+    node, max_x, max_y = _touch_device(device)
+    sx, sy = max_x / max(w, 1), max_y / max(h, 1)
+
+    def ev(t, c, v):
+        return f"sendevent {node} {t} {c} {v}"
+
+    def pos(slot, x, y):
+        return [ev(3, 47, slot), ev(3, 53, int(x * sx)), ev(3, 54, int(y * sy))]
+
+    down = [ev(3, 47, 0), ev(3, 57, 100), ev(3, 47, 1), ev(3, 57, 101), ev(1, 330, 1)]
+    up = [ev(3, 47, 0), ev(3, 57, 4294967295), ev(3, 47, 1), ev(3, 57, 4294967295),
+          ev(1, 330, 0), ev(0, 0, 0)]
+    frames = []
+    for i in range(steps + 1):
+        r = r0 + (r1 - r0) * i / steps
+        frames.append(pos(0, cx - r, cy) + pos(1, cx + r, cy) + [ev(0, 0, 0)])
+    gap = f"sleep {dur / 1000 / (steps + 1):.3f}"
+    script = "; ".join(down + ["; ".join(f) + "; " + gap for f in frames] + up)
+    timeout = config.SHELL_TIMEOUT_NORMAL + int(dur / 1000)
+    out = device.shell(script, timeout=timeout) or ""
+    if _SENDEVENT_ERR.search(out):
+        # The shell user often may not write /dev/input (SELinux); a rootable
+        # build (emulator, userdebug) can via `su`.
+        out = device.shell(f"su 0 sh -c '{script}'", timeout=timeout) or ""
+        if _SENDEVENT_ERR.search(out):
+            raise StepFailed("pinch: sendevent failed (root needed to inject "
+                             f"multi-touch on this device): {out.strip()[:200]}")
+    return {"direction": direction, "x": cx, "y": cy, "from": 2 * r0, "to": 2 * r1}
+
+
+def _scroll(cfg: dict) -> dict:
+    direction = cfg.get("direction", "down")
+    result = analysis.perform_scroll(
+        direction=direction, container_bounds=cfg.get("container"),
+        percentage=float(cfg.get("percentage", 0.85)),
+        speed=cfg.get("speed", "normal"), anchor=cfg.get("anchor", "center"))
+    if result.get("error"):
+        raise StepFailed(f"scroll: {result['error']}")
+    return {"direction": direction}
+
+
+def _scroll_to_end(direction: str = "down", max_scrolls: int = 15) -> dict:
+    """Scroll until two swipes in a row change nothing (or max_scrolls)."""
+    xml = _snapshot()
+    viewport = get_viewport()
+    scrolls = stable = 0
+    reached_end = False
+    for _ in range(max_scrolls):
+        post: list = []
+        result = analysis.perform_scroll(direction=direction, pre_xml=xml,
+                                         viewport=viewport, post_xml_out=post)
+        if result.get("error"):
+            raise StepFailed(f"scroll_to_end: {result['error']}")
+        scrolls += 1
+        before, xml = xml, (post[0] if post else None)
+        # canScrollMore is a heuristic that stays true at the end of a list, so
+        # only observed movement (or a changed tree) counts as progress.
+        moved = (bool(result.get("contentMoved"))
+                 or (before is not None and xml is not None and before != xml))
+        stable = 0 if moved else stable + 1
+        if stable >= 2:
+            reached_end = True
+            break
+    return {"direction": direction, "scrolls": scrolls, "reached_end": reached_end}
 
 
 def _wait_until(cond: dict, timeout_s: float = 15, ctx: FlowContext | None = None) -> dict:

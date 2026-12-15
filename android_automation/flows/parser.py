@@ -15,11 +15,14 @@ _OUTPUT_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 ACTION_KEYS = frozenset({
     # interaction
     "tap", "tap_any", "set_text", "scroll_to", "press_key", "launch",
+    "long_press", "swipe", "pinch", "scroll", "scroll_to_end",
     # control flow
     "repeat", "if", "retry", "use",
     # verify / observe
     "assert", "wait_until", "wait", "capture", "screenshot", "log",
 })
+
+_DIRECTIONS = ("up", "down", "left", "right")
 
 COMMON_KEYS = frozenset({"name", "optional", "fallbacks",
                          "self_heal", "goal", "hint"})
@@ -131,8 +134,22 @@ def _validate_step(step, where: str) -> list[str]:
             f"(`- {action}: {{...}}` then `{key}: ...` indented the same as `{action}:`)")
 
     if action == "tap":
-        if "label" not in cfg:
-            errors.append(f"{where}: tap needs 'label'")
+        if "label" not in cfg and not ("x" in cfg and "y" in cfg):
+            errors.append(f"{where}: tap needs 'label' (or 'x' and 'y')")
+    elif action == "long_press":
+        if "label" not in cfg and not ("x" in cfg and "y" in cfg):
+            errors.append(f"{where}: long_press needs 'label' (or 'x' and 'y')")
+    elif action == "swipe":
+        has_pts = all(k in cfg for k in ("x1", "y1", "x2", "y2"))
+        if not has_pts and cfg.get("direction") not in _DIRECTIONS:
+            errors.append(f"{where}: swipe needs 'x1','y1','x2','y2' or "
+                          f"'direction' (up/down/left/right)")
+    elif action == "pinch":
+        if "direction" in cfg and cfg["direction"] not in ("in", "out"):
+            errors.append(f"{where}: pinch 'direction' must be 'in' (zoom out) or 'out' (zoom in)")
+    elif action in ("scroll", "scroll_to_end"):
+        if "direction" in cfg and cfg["direction"] not in _DIRECTIONS:
+            errors.append(f"{where}: {action} 'direction' must be up/down/left/right")
     elif action == "tap_any":
         if not isinstance(cfg.get("labels"), list) or not cfg.get("labels"):
             errors.append(f"{where}: tap_any needs non-empty 'labels' list")
