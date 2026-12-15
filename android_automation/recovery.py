@@ -227,7 +227,9 @@ FALLBACK_EXECUTORS = {
 
 # Actions that gain nothing from a retry.
 _NO_FALLBACK_ACTIONS = frozenset({"wait", "log", "screenshot", "capture",
-                                  "swipe", "pinch", "scroll", "scroll_to_end"})
+                                  "swipe", "pinch", "scroll", "scroll_to_end",
+                                  # a retry would reopen the link / wait twice
+                                  "open_link", "assert_log"})
 
 
 def derive_fallbacks(action: str, cfg: dict | None) -> list[dict]:

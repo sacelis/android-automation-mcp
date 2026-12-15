@@ -15,12 +15,15 @@ _OUTPUT_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 ACTION_KEYS = frozenset({
     # interaction
     "tap", "tap_any", "set_text", "scroll_to", "press_key", "launch",
-    "long_press", "swipe", "pinch", "scroll", "scroll_to_end",
+    "long_press", "swipe", "pinch", "scroll", "scroll_to_end", "open_link",
     # control flow
     "repeat", "if", "retry", "use",
     # verify / observe
-    "assert", "wait_until", "wait", "capture", "screenshot", "log",
+    "assert", "assert_log", "wait_until", "wait", "capture", "screenshot", "log",
 })
+
+# Steps that also take a bare string: `open_link: <uri>`, `assert_log: <regex>`.
+_SCALAR_STEPS = {"open_link": "uri", "assert_log": "pattern"}
 
 _DIRECTIONS = ("up", "down", "left", "right")
 
@@ -122,6 +125,10 @@ def _validate_step(step, where: str) -> list[str]:
     if extra:
         errors.append(f"{where}: unknown keys {sorted(extra)}")
 
+    if action in _SCALAR_STEPS and isinstance(cfg, str):
+        # Normalised in place, so the engine only ever sees the mapping form.
+        cfg = step[action] = {_SCALAR_STEPS[action]: cfg}
+
     if not isinstance(cfg, dict):
         errors.append(f"{where} ({action}): config must be a mapping")
         return errors
@@ -162,6 +169,18 @@ def _validate_step(step, where: str) -> list[str]:
     elif action == "press_key":
         if "key" not in cfg:
             errors.append(f"{where}: press_key needs 'key'")
+    elif action == "open_link":
+        if not isinstance(cfg.get("uri"), str) or not cfg.get("uri"):
+            errors.append(f"{where}: open_link needs 'uri'")
+    elif action == "assert_log":
+        pattern = cfg.get("pattern")
+        if not isinstance(pattern, str) or not pattern:
+            errors.append(f"{where}: assert_log needs 'pattern' (a regex)")
+        elif "${" not in pattern:
+            try:
+                re.compile(pattern)
+            except re.error as exc:
+                errors.append(f"{where}: assert_log 'pattern' is not a valid regex: {exc}")
     elif action == "launch":
         if not isinstance(cfg.get("package"), str) or not cfg.get("package"):
             errors.append(f"{where}: launch needs 'package'")

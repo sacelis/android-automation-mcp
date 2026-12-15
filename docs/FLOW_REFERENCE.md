@@ -70,6 +70,8 @@ on_error:
 | `scroll` | `{direction?, container?, percentage?, speed?, anchor?}` | Semantic scroll; `direction` is where the content goes (`down` shows lower content). Opposite of `swipe` |
 | `scroll_to_end` | `{direction?, max_scrolls?}` | Scroll until two swipes in a row change nothing (default 15 scrolls max) |
 | `pinch` | `{direction?, x?, y?, percentage?, duration_ms?, steps?}` | Two-finger pinch at a point (default screen centre). `direction: out` spreads the fingers = zoom in; `in` = zoom out. Plain `input` has no multi-touch, so it registers a virtual touchscreen with Android's `uinput` command (no root; axes are screen pixels), drives two slots through `steps` interpolated frames over `duration_ms`, and removes the device on exit. Verified on the API 34 emulator in Google Maps (out zooms in, in zooms out). Needs the `uinput` command (Android 12+); fails with a clear `StepFailed` when it is missing or errors |
+| `open_link` | `<uri>` or `{uri, package?}` | Open a deeplink (`am start -W -a android.intent.action.VIEW -d <uri> [package]`), quoted for the device shell. Fails when nothing handles it (`unable to resolve`) or `am` reports an error. When several apps handle the link the system chooser opens, so give `package` |
+| `assert_log` | `<regex>` or `{pattern, tag?, package?, timeout_s?}` | Wait (default 10 s) for a logcat line matching the regex. See [Asserting on app logs](#asserting-on-app-logs) |
 | `press_key` | `{key}` | BACK/HOME/ENTER/keycode |
 | `wait` | `{seconds}` | Sleep |
 | `wait_until` | `{element \| not_element \| screen_has \| var \| equals \| gone, timeout_s?}` | Poll condition |
@@ -82,6 +84,43 @@ on_error:
 | `retry` | `{times, do}` | Re-run block until success |
 | `use` | `{flow, with?}` | Compose another flow (params passed as inputs). The flow's `outputs:` come back as this step's `captures` |
 | `launch` | `{package, stop_first?, clear_data?}` | Start the app's launcher activity, as the `app` tool does. Fails if it does not come up. Clears the tree the last condition dumped |
+
+In `act`, `{wait_until}` and `{assert_log}` waits are clamped to `step_timeout_s`.
+
+### Asserting on app logs
+
+`assert_log` verifies things the screen does not show, such as a network call,
+in an app that logs it. No proxy is needed.
+
+```yaml
+- tap: { label: "Sign in" }
+- assert_log: { pattern: "<-- 200 .*/session", tag: "okhttp.OkHttpClient", package: "com.example.app" }
+```
+
+- Only lines logged since the run started are read: the outermost flow (pieces
+  included) or the `act` call, by the device clock. A line logged by an earlier
+  tool call does not count. The logcat buffer is never cleared.
+- The regex is searched (`re.search`) in `tag: message`, without time or pid.
+  `tag` must equal the line's tag. `package` keeps the lines of that app's main
+  process, including a restarted one seen while waiting.
+- Results and failures show the pattern and the match count, never the line.
+
+The app has to log its requests, in debug builds only. With OkHttp:
+
+```kotlin
+if (BuildConfig.DEBUG) {
+    builder.addInterceptor(HttpLoggingInterceptor().apply {
+        level = HttpLoggingInterceptor.Level.BASIC   // method, URL, status, time
+        redactHeader("Authorization")
+        redactHeader("Cookie")
+        redactHeader("Set-Cookie")
+    })
+}
+```
+
+Redaction covers headers only if they are listed, and never URLs or bodies. Keep
+tokens out of query strings and do not use `Level.BODY` with real credentials:
+anything logged can be read with `adb logcat`.
 
 **Top-level keys** (beside `name`, `description`, `inputs`, `vars`, `steps`, `on_error`):
 
@@ -261,7 +300,7 @@ failed. With no explicit `fallbacks:`, the defaults are derived from the action:
 | `tap_any` | `scroll_to` each of the first 3 labels, then retry |
 | `set_text` with a label | `scroll_to(label)`, then retry the type |
 | `assert` / `wait_until` / `scroll_to` | short `wait`, then retry |
-| `wait` / `log` / `screenshot` / `capture` / `press_key` / `swipe` / `pinch` / `scroll` / `scroll_to_end` / `tap` or `long_press` with x/y | none |
+| `wait` / `log` / `screenshot` / `capture` / `press_key` / `open_link` / `assert_log` / `swipe` / `pinch` / `scroll` / `scroll_to_end` / `tap` or `long_press` with x/y | none |
 
 - Explicit `fallbacks:` wins when present.
 - A derived fallback never performs the action itself — the engine retries the

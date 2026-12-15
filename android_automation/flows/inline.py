@@ -41,7 +41,8 @@ _ALIASES = {
 _SCALAR_ACTIONS = {"tap": "label", "set_text": "label", "press_key": "key",
                    "wait": "seconds", "log": "message",
                    "long_press": "label", "swipe": "direction",
-                   "scroll": "direction", "scroll_to_end": "direction"}
+                   "scroll": "direction", "scroll_to_end": "direction",
+                   "open_link": "uri", "assert_log": "pattern"}
 
 
 def _normalize_step(step: dict) -> dict:

@@ -135,3 +135,32 @@ def test_render_no_changes():
     after = _snap(_hierarchy(_text("Same", "[0,0][100,50]")))
     rendered = ui_diff.render(before, after)
     assert "no visible changes" in rendered
+
+
+def _screen(title, *body, activity="com.example/.Main"):
+    """An app bar, some content and a bottom navigation bar (2104 px high)."""
+    nav = [_text(t, f"[{i * 360},1960][{(i + 1) * 360},2104]") for i, t in enumerate(("Home", "Cart", "Me"))]
+    rows = [_text(t, f"[0,{400 + i * 100}][1080,{480 + i * 100}]") for i, t in enumerate(body)]
+    return _snap(_hierarchy(_text(title, "[0,100][600,220]"), *rows, *nav), activity=activity)
+
+
+def test_screen_label_new_screen_despite_persistent_chrome():
+    before = _screen("Menu", "Coffee", "Tea")
+    after = _screen("Profile", "Email", "Sign out")
+    assert ui_diff.screen_change(before, after) == "new screen"
+    assert "- **screen**: new screen" in ui_diff.render(before, after)
+
+
+def test_screen_label_update():
+    before = _screen("Menu", "Coffee", "Tea", "Total: 0")
+    after = _screen("Menu", "Coffee", "Tea", "Total: 1", "Added")
+    assert "- **screen**: update" in ui_diff.render(before, after)
+    # one changed value is not a new screen, however little else there is
+    assert ui_diff.screen_change(_screen("T", "1"), _screen("T", "2")) == "update"
+
+
+def test_screen_label_activity_change_and_no_change():
+    before = _screen("Menu", "Coffee")
+    other = _screen("Menu", "Coffee", activity="com.example/.Other")
+    assert ui_diff.screen_change(before, other) == "new screen"
+    assert "**screen**" not in ui_diff.render(before, _screen("Menu", "Coffee"))
