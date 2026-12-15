@@ -69,7 +69,7 @@ on_error:
 | `swipe` | `{x1, y1, x2, y2, duration_ms?}` or `{direction, percentage?, duration_ms?}` | `direction` is the **finger** direction (`left` advances a carousel) — the opposite of `scroll`. Default 300 ms, 0.5 of the screen |
 | `scroll` | `{direction?, container?, percentage?, speed?, anchor?}` | Semantic scroll; `direction` is where the content goes (`down` shows lower content). Opposite of `swipe` |
 | `scroll_to_end` | `{direction?, max_scrolls?}` | Scroll until two swipes in a row change nothing (default 15 scrolls max) |
-| `pinch` | `{direction?, x?, y?, percentage?, duration_ms?, steps?}` | Two-finger pinch at a point (default screen centre). `direction: out` spreads the fingers = zoom in; `in` = zoom out. Uses raw `sendevent` multi-touch (plain `input` has none; falls back to `su` when the shell user cannot write `/dev/input`); fails clearly if the device has no multi-touch input device |
+| `pinch` (experimental) | `{direction?, x?, y?, percentage?, duration_ms?, steps?}` | Two-finger pinch at a point (default screen centre). `direction: out` spreads the fingers = zoom in; `in` = zoom out. Uses raw `sendevent` multi-touch (plain `input` has none; falls back to `su` when the shell user cannot write `/dev/input`); fails clearly if the device has no multi-touch input device. **Experimental:** verified only that events are delivered to the touch device nodes; on the API 34 emulator no on-screen zoom was observed, so it is unproven end to end |
 | `press_key` | `{key}` | BACK/HOME/ENTER/keycode |
 | `wait` | `{seconds}` | Sleep |
 | `wait_until` | `{element \| not_element \| screen_has \| var \| equals \| gone, timeout_s?}` | Poll condition |
