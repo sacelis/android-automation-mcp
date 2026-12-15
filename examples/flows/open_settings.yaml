@@ -6,6 +6,9 @@ description: >
   Settings sub-page, then scrolls the home list back to the top, because Settings
   keeps its scroll position between visits. Including flows reference it by name
   (`flow: open_settings.yaml`), which resolves from the including file's folder.
+# No starts_on: this flow is meant to run from any screen. Its first step is a
+# `launch`, which brings Settings up from wherever the device is, so there is no
+# screen to check before step 0.
 ends_on:
   element: "Search settings"
 steps:

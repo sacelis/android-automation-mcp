@@ -4,6 +4,8 @@ description: >
   variable, assert it has a size shape such as "3.2 GB used", log it, and go back.
   It opens Settings through open_settings.yaml, so it can start from anywhere, and
   it ends on the home screen again. The used figure is its output.
+# No starts_on: the first step is `use: open_settings.yaml`, which launches
+# Settings from any screen, so there is no screen to check before step 0.
 ends_on:
   element: "Search settings"
 outputs:

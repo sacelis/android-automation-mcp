@@ -6,6 +6,12 @@ description: >
   restore to false to leave Wi-Fi off at the end (default true). on_error makes a
   best-effort attempt to switch Wi-Fi back on. It opens Settings through
   open_settings.yaml, so it can start from anywhere. Labels are for API 34, English.
+# No starts_on: the first step is `use: open_settings.yaml`, which launches
+# Settings from any screen, so there is no screen to check before step 0.
+# ends_on: the flow leaves the Internet page open. Its title "Internet" is there
+# whether Wi-Fi is on or off; "Add network" is not, when restore is false.
+ends_on:
+  element: "Internet"
 inputs:
   restore:
     type: bool
