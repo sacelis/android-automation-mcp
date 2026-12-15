@@ -114,9 +114,9 @@ flow must begin from a screen it knows:
 
 Gesture steps beyond label taps: `long_press` (label or x/y), `swipe`
 (points or `direction`; `direction` is the finger direction, the opposite of
-`scroll`), `scroll`, `scroll_to_end` and `pinch` (experimental, verified only for sendevent delivery; `direction: out` = zoom in,
-`in` = zoom out; raw `sendevent` multi-touch, fails clearly when the device has
-no multi-touch input device). `swipe`, `pinch`, `scroll` and `scroll_to_end` get
+`scroll`), `scroll`, `scroll_to_end` and `pinch` (`direction: out` = zoom in,
+`in` = zoom out; a virtual multi-touch screen via Android's `uinput`, no root,
+fails clearly when `uinput` is unavailable). `swipe`, `pinch`, `scroll` and `scroll_to_end` get
 no derived fallback. Full config in FLOW_REFERENCE.md.
 
 ## 5. Labels

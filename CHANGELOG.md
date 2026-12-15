@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.1 (2026-12-15)
+
+- Fix: `pinch` now works. It wrote raw `sendevent` events to a touchscreen evdev node, which never reaches Android's input pipeline (nothing zoomed on any node). It now registers a virtual multi-touch touchscreen with the `uinput` command (no root; axes are screen pixels), injects two slots over interpolated frames, and the device disappears when `uinput` exits; the device name is unique per run and the temp script is always removed. Verified on the API 34 emulator in Google Maps: `out` zooms in, `in` zooms out. Fails with `StepFailed` when `uinput` is missing or errors. The `su` retry and the experimental label are gone; the step config is unchanged.
+
 ## 2.3.0 (2026-12-15)
 
 - Fix (#2): `emulator(action="start")` no longer hangs the MCP call. The whole start path has a deadline, `min(EMULATOR_BOOT_TIMEOUT, EMULATOR_START_DEADLINE)` (new, default 90 s), for both the local SDK and the `EMULATOR_API_URL` backends, and `wait_for_device` is capped to what is left of it. The result has `status`: `booted`, `booting` (still coming up; confirm with `list_devices`) or `failed` with `reason`. A dead HTTP session (no pid), a missing serial or a service error falls back to the local SDK when found, else fails with a clear reason. Local start used to raise at the timeout; it now returns `booting`.
