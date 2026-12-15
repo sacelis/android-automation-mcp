@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fix (#12): a failed step leaves the screen as it found it. When a `tap` (or `tap_any`, `set_text`, `long_press`) label is not found, its scroll fallback now scrolls back by the swipes that moved the list, so a corrected step on resume meets the list where the failed one started. Passing flows and a fallback that finds its target are unchanged.
+
 ## 2.2.1 (2026-12-15)
 
 - Examples: `settings_wifi_toggle` declares `ends_on` (the Internet page). The example suite and every example flow validate with no warnings (#6).

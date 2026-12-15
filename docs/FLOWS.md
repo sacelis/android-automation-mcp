@@ -299,6 +299,10 @@ failure should pause for the AI instead of ending the run.
 6. **Pieces of a suite.** A failure inside a piece has `resume_scope: "piece_step"`
    and `failed_step_path: [suite step, piece step]`. Resuming starts at that step of
    that piece, not at its first step. Nothing before it is re-run.
+7. **Screen after a failed step.** The scroll fallback of a step that fails (for example
+   a `tap` whose label is missing) scrolls back by the swipes that moved the list, so the
+   screen is left as the step found it. A resumed or patched step then runs on that
+   same screen, even though earlier steps are not replayed.
 
 **Where the state lives.** Vars, bound inputs, patches and the iteration count
 are stored in this server's memory only (`recovery.py`, a 256-entry LRU). The

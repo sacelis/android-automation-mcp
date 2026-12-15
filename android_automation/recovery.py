@@ -124,23 +124,56 @@ def _fallback_scroll_to(label: str, ctx: RecoveryContext, **kw) -> None:
     should_tap = kw.get("tap", False)
 
     strict = ctx.strict
-    r = res.resolve(label, strict=strict)
+    try:
+        xml = res.get_view_xml()
+    except Exception:
+        xml = None  # resolve reads again and reports an unreadable screen
+    r = res.resolve(label, strict=strict, xml_str=xml)
     _raise_if_unreadable(r, strict)
     if r.found:
         return  # already visible
 
-    for _ in range(max_scrolls):
-        analysis.perform_scroll(direction=direction)
-        r = res.resolve(label, strict=strict)
-        _raise_if_unreadable(r, strict)
-        if r.found:
-            if should_tap:
-                from . import device as dev
-                dev.get_device().shell(f"input tap {r.x} {r.y}", timeout=5)
-            return
+    moved = 0  # swipes that changed the screen: what a restore has to undo
+    try:
+        for _ in range(max_scrolls):
+            post: list = []
+            analysis.perform_scroll(direction=direction, pre_xml=xml, post_xml_out=post)
+            before, xml = xml, (post[0] if post else None)
+            if xml is None or xml != before:
+                moved += 1  # unknown counts as moved: undo too much beats too little
+            r = res.resolve(label, strict=strict, xml_str=xml)
+            _raise_if_unreadable(r, strict)
+            if r.found:
+                if should_tap:
+                    from . import device as dev
+                    dev.get_device().shell(f"input tap {r.x} {r.y}", timeout=5)
+                return
+    except Exception:
+        _restore_scroll(direction, moved)
+        raise
 
+    _restore_scroll(direction, moved)
     from .flows.actions import StepFailed
     raise StepFailed(f"scroll_to fallback: '{label}' not found after {max_scrolls} scrolls")
+
+
+_OPPOSITE = {"down": "up", "up": "down", "left": "right", "right": "left"}
+
+
+def _restore_scroll(direction: str, moved: int) -> None:
+    """Undo a failed search: a failed step leaves the screen as it found it (#12).
+
+    A resume does not replay earlier steps, so the corrected step must meet the
+    list where the failed one started. Best effort: a swipe error here must not
+    hide the real failure.
+    """
+    from . import analysis as analysis
+    back = _OPPOSITE.get(direction)
+    for _ in range(moved if back else 0):
+        try:
+            analysis.perform_scroll(direction=back)
+        except Exception:
+            return
 
 
 def _fallback_tap_any(labels: list, ctx: RecoveryContext, **kw) -> None:
