@@ -104,6 +104,27 @@ def load_use_target(target: str, source_path: str = "") -> FlowDef:
     return load_flow(target)
 
 
+def _starts_with_launch(flow: FlowDef, depth: int = 0) -> bool:
+    """True when the flow's first step is `launch`, or a `use` of such a flow.
+
+    Such a piece starts its own app from any screen, so nothing is expected
+    before its first step and a starts_on check would add nothing.
+    """
+    if depth > 8 or not flow.steps or not isinstance(flow.steps[0], dict):
+        return False
+    first = flow.steps[0]
+    if "launch" in first:
+        return True
+    use = first.get("use")
+    if isinstance(use, dict) and use.get("flow"):
+        try:
+            target = load_use_target(str(use["flow"]), flow.source_path)
+        except Exception:
+            return False
+        return _starts_with_launch(target, depth + 1)
+    return False
+
+
 def flow_warnings(flow: FlowDef, check_uses: bool = True) -> list[str]:
     """Non-fatal problems with a flow: size, unset outputs, unchecked screens.
 
@@ -134,7 +155,7 @@ def flow_warnings(flow: FlowDef, check_uses: bool = True) -> list[str]:
                 used = load_use_target(target, flow.source_path)
             except Exception:
                 continue  # a missing or broken target fails the run with its own error
-            if used.starts_on is None:
+            if used.starts_on is None and not _starts_with_launch(used):
                 warnings.append(
                     f"used flow '{_stem(target)}' has no starts_on: nothing checks the "
                     f"screen it starts on (see FLOWS.md 'Pieces and suites')")
