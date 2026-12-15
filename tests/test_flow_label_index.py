@@ -170,9 +170,14 @@ def test_presence_conditions_do_not_take_index():
 
 
 def test_templated_index_is_not_validated_here():
-    flow = FlowDef(name="t", steps=[{"tap": {"label": "Buy", "index": "${n}"}},
-                                    {"tap": {"label": "Buy", "index": "{{n}}"}}])
+    flow = FlowDef(name="t", steps=[{"tap": {"label": "Buy", "index": "${n}"}}])
     assert parser.validate_flow(flow) == []
+
+
+def test_double_brace_index_is_a_validation_error():
+    flow = FlowDef(name="t", steps=[{"tap": {"label": "Buy", "index": "{{n}}"}}])
+    errors = parser.validate_flow(flow)
+    assert errors and "invalid index" in errors[0]
 
 
 # -- (d) numeric string accepted --------------------------------------------

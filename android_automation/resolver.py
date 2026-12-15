@@ -59,7 +59,7 @@ def normalize_index(value) -> Optional[int]:
 
     Accepts 'first' (1), 'last' (-1), a non-zero integer (1-based, negative
     counts from the end) and a string holding such an integer, so templated
-    values like "{{n}}" work. Booleans, floats, 0 and other strings are errors.
+    values like "${n}" work. Booleans, floats, 0 and other strings are errors.
     """
     if value is None:
         return None

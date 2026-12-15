@@ -116,9 +116,9 @@ _INDEX_ACTIONS = frozenset({"tap", "long_press", "set_text", "scroll_to", "tap_a
 def _check_index(value, where: str) -> list[str]:
     """An `index` must be 'first', 'last' or a non-zero whole number.
 
-    Templated values (`${var}`, `{{...}}`) are checked when the step runs.
+    A templated value (`${var}`, the only template syntax) is checked when the step runs.
     """
-    if isinstance(value, str) and ("{{" in value or "${" in value):
+    if isinstance(value, str) and "${" in value:
         return []
     try:
         normalize_index(value)
