@@ -186,15 +186,17 @@ def _index_entry(flow: FlowDef, path: Path, root: Path) -> dict:
     return {k: v for k, v in entry.items() if v not in ("", [], None, False, 0)}
 
 
-def flow_index() -> tuple[list[dict], dict[str, list[str]]]:
+def flow_index(folder: Path | None = None) -> tuple[list[dict], dict[str, list[str]]]:
     """The flow index for list_flows, and the names that more than one file uses.
 
+    ``folder`` given: only that folder is indexed (recursively), and paths are
+    relative to it. Otherwise the flow search dirs are indexed.
     Parses files only. A file that does not parse is left out.
     """
     entries: list[dict] = []
     first: dict[str, str] = {}
     duplicates: dict[str, list[str]] = {}
-    for d in flow_search_dirs():
+    for d in [folder] if folder is not None else flow_search_dirs():
         for yaml_file in sorted(d.rglob("*.yaml")):
             try:
                 flow = parse_flow_file(yaml_file)

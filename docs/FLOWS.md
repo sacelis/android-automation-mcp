@@ -424,6 +424,9 @@ Rules:
 - **One flows folder.** Set `ANDROID_AUTOMATION_FLOWS_DIR` to one folder. A name
   (`use: login`) is found in any subfolder. Two files with the same name are an
   error that lists both paths.
+- **List another folder.** `list_flows` takes an optional `dir`: only that folder is
+  indexed (recursively), with paths relative to it. A missing folder or a file is an
+  error. Without `dir`, the search dirs are used as before.
 - **Keep pieces short.** A flow with more than 24 steps gets a warning. Nested
   steps count; `use` targets do not. Raise the limit with `max_steps: N` in the
   flow, or with `ANDROID_AUTOMATION_FLOW_MAX_STEPS`. Warnings never fail a run.

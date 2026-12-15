@@ -2470,7 +2470,16 @@ def handle_run_flow(args: dict) -> list:
 
 def handle_list_flows(args: dict) -> list:
     from .flows.library import flow_index
-    flows, duplicates = flow_index()
+    folder = args.get("dir") or ""
+    if folder:
+        path = Path(str(folder)).expanduser()
+        if not path.exists():
+            return [TextContent(type="text", text=to_json({"status": "error", "ok": False, "message": f"dir does not exist: {folder}"}))]
+        if not path.is_dir():
+            return [TextContent(type="text", text=to_json({"status": "error", "ok": False, "message": f"dir is not a directory: {folder}"}))]
+        flows, duplicates = flow_index(path)
+    else:
+        flows, duplicates = flow_index()
     payload = {"status": "ok", "total": len(flows), "flows": flows}
     if duplicates:
         # Two files with one flow name: a `use` by that name fails until one is renamed.
