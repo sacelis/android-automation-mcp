@@ -150,9 +150,18 @@ def collapse_xml(root: ET.Element) -> ET.Element:
                                 parent_bounds: str) -> int | None:
         for i, child in enumerate(children):
             if (child.get("clickable", "") == "true"
-                    and _bounds_equal(child.get("bounds", ""), parent_bounds)):
+                    and _bounds_equal(child.get("bounds", ""), parent_bounds)
+                    and _is_empty_overlay(child)):
                 return i
         return None
+
+    def _is_empty_overlay(child: ET.Element) -> bool:
+        # Only a bare tap layer may be dropped: anything with children or a
+        # label (text, content-desc, resource-id) stays as a normal node.
+        if len(child) > 0:
+            return False
+        return not any(child.get(a, "").strip()
+                       for a in ("text", "content-desc", "resource-id"))
 
     def _is_ghost(child: ET.Element, parent_bounds: str) -> bool:
         if not _bounds_equal(child.get("bounds", ""), parent_bounds):
