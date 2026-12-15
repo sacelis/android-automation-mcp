@@ -330,6 +330,48 @@ run_flow_with_recovery {path_or_name: checkout_pay, inputs: {...},
   -> status passed_after_recovery  (recovery_actions and skipped_steps list what happened)
 ```
 
+## 9a. Running towards a goal
+
+There are two parts to goal-driven work, and only the second is in the code.
+
+**Give the agent a goal in plain language.** For example: "Turn Wi-Fi off in
+Settings and leave it off." The server takes no goal and runs nothing from it.
+The agent picks the tools: `act` for an ad-hoc step list, or `run_flow` /
+`run_flow_with_recovery` on a flow that already does the job. `new_flow`'s
+`goal` only fills the description line of a new skeleton
+(`flows/library.py`, `new_flow`).
+
+**Add `goal` and `hint` to a step.** Both are step-level keys, written beside
+the action as `name` is. The validator accepts them there (`flows/parser.py:27-28`)
+and rejects them inside the action config (`flows/parser.py:129`). Neither one
+changes matching, retries or the run's `status`. They are read only when a step
+fails with recovery on (`flows/engine.py:449-450`):
+
+- `goal` becomes `step_goal` in the recovery context. If it is empty, the step's
+  `name` is used instead.
+- `hint` becomes `step_hint` in the same context, with no fallback.
+
+The context is returned with `status: "needs_recovery"` (`flows/engine.py:343`,
+`recovery.py:89-90`). It also lists `similar_labels` when a label was not found
+(`recovery.py:441`, `461`), which helps the agent choose a recovery action or
+test patch (section 9).
+
+Example, the `turn Wi-Fi off` step of `examples/flows/settings_wifi_toggle.yaml`
+with both keys added (the shipped file does not have them):
+
+```yaml
+  - tap:
+      label: 'regex:^Wi.Fi$'
+    name: turn Wi-Fi off
+    goal: "Wi-Fi is off: the Internet page no longer shows Add network"
+    hint: "Labels are for API 34, English. Compare with similar_labels before patching."
+```
+
+Run it with `run_flow_with_recovery` and `{"path_or_name": "examples/flows/settings_wifi_toggle.yaml", "inputs": {"restore": false}}`.
+If the Wi-Fi label does not match, the first call returns `needs_recovery`
+with `recovery_context.step_goal` and `step_hint` set as above. The agent then
+resends the call with a `recovery_action` or `test_patch` (section 9).
+
 ## 10. Devices and leases
 
 - **Choosing a device.** Pass `serial` on the tool call (tool schemas expose it,
