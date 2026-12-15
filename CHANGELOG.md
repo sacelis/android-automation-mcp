@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.1 (2026-12-15)
 
 - Examples: `settings_wifi_toggle` declares `ends_on` (the Internet page). The example suite and every example flow validate with no warnings (#6).
 - Warnings: a used flow whose first step is `launch`, or a `use` of such a flow, no longer gets the "no starts_on" warning, because it starts its app from any screen.
