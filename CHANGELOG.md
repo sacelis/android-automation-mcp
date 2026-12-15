@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fix (#2): `emulator(action="start")` no longer hangs the MCP call. The whole start path has a deadline, `min(EMULATOR_BOOT_TIMEOUT, EMULATOR_START_DEADLINE)` (new, default 90 s), for both the local SDK and the `EMULATOR_API_URL` backends, and `wait_for_device` is capped to what is left of it. The result has `status`: `booted`, `booting` (still coming up; confirm with `list_devices`) or `failed` with `reason`. A dead HTTP session (no pid), a missing serial or a service error falls back to the local SDK when found, else fails with a clear reason. Local start used to raise at the timeout; it now returns `booting`.
+
 ## 2.2.3 (2026-12-15)
 
 - Fix: the view-tree collapse no longer deletes a full-size clickable container together with its children (map markers inside a map view were invisible to `search_elements`, `wait_for_element`, UI diffs and flow assertions). A same-bounds clickable child is dropped as an overlay only when it has no children and no text, content-desc or resource-id.

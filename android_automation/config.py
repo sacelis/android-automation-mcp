@@ -72,6 +72,8 @@ def _compute_config() -> dict:
         "EMULATOR_AVD": _get("EMULATOR_AVD", "").strip(),
         "EMULATOR_EXTRA_ARGS": _get("EMULATOR_EXTRA_ARGS", "").strip(),
         "BOOT_TIMEOUT": _get_int("EMULATOR_BOOT_TIMEOUT", 180),
+        # Longest `emulator(action="start")` blocks the MCP call (#2); capped by BOOT_TIMEOUT.
+        "START_DEADLINE": _get_int("EMULATOR_START_DEADLINE", 90),
         "MAX_PAYLOAD_BYTES": _get_int("ANDROID_AUTOMATION_MAX_PAYLOAD_BYTES", 12000),
         "LOG_PAYLOADS": _get_bool("ANDROID_AUTOMATION_LOG_PAYLOADS"),
         "TOOL_PROFILE": _get("ANDROID_AUTOMATION_TOOL_PROFILE", "full").strip().lower(),
