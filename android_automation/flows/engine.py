@@ -14,6 +14,7 @@ from .context import FlowContext
 from .errors import UnresolvedVar
 from .inputs import bind_inputs
 from .parser import validate_flow
+from ..resolver import InvalidIndex, normalize_index
 from .actions import (
     StepFailed, _tap_label, _tap_any, _set_text, _scroll_to,
     _wait_until, _capture, _assert, _screenshot, _press_key, _launch,
@@ -859,6 +860,37 @@ def _step_config(step: dict) -> tuple[str, dict]:
     return "?", {}
 
 
+_INDEXED_ACTIONS = frozenset({"tap", "long_press", "set_text", "scroll_to", "tap_any"})
+
+
+def _step_index(action: str, cfg: dict):
+    """The raw `index` a step gives, or None: capture keeps it inside `from`."""
+    if action == "capture":
+        src = cfg.get("from")
+        return src.get("index") if isinstance(src, dict) else None
+    if action in _INDEXED_ACTIONS:
+        return cfg.get("index")
+    return None
+
+
+def _index_arg(action: str, value):
+    """The normalized `index` for an action, or None; a bad value fails the step."""
+    try:
+        return normalize_index(value)
+    except InvalidIndex as exc:
+        raise StepFailed(f"{action}: {exc}")
+
+
+def _index_kw(index) -> dict:
+    """The `index=` keyword for an action, passed only when the step gives one."""
+    return {} if index is None else {"index": index}
+
+
+def _at_index(d: dict) -> str:
+    """Step detail for an index that was given ('' when none)."""
+    return f" (index {d['index']})" if d.get("index") is not None else ""
+
+
 def _describe_step(step: dict) -> str:
     """One-line description of a pending step, for the recovery context."""
     action, cfg = _step_config(step)
@@ -867,6 +899,9 @@ def _describe_step(step: dict) -> str:
         value = cfg.get(key)
         if value:
             bits.append(f"{key}={mask_uri(value) if key == 'uri' else value}")
+    index = _step_index(action, cfg)
+    if index not in (None, ""):
+        bits.append(f"index={index}")
     if action == "wait" and cfg.get("seconds"):
         bits.append(f"seconds={cfg['seconds']}")
     text = f"{action} " + " ".join(str(b) for b in bits)
@@ -926,9 +961,11 @@ def _dispatch(action: str, cfg: dict, ctx: FlowContext, run_dir: Path,
 
     if action == "long_press":
         d = _long_press(cfg.get("label"), cfg.get("x"), cfg.get("y"),
-                        int(cfg.get("duration_ms", 1000)))
+                        int(cfg.get("duration_ms", 1000)),
+                        **_index_kw(_index_arg(action, cfg.get("index"))))
         _note_tiebreak(ctx, d)
-        return f"long-pressed {d['target']} for {d['duration_ms']}ms", {}, []
+        return (f"long-pressed {d['target']}{_at_index(d)} "
+                f"for {d['duration_ms']}ms"), {}, []
 
     if action == "swipe":
         d = _swipe(cfg)
@@ -950,28 +987,30 @@ def _dispatch(action: str, cfg: dict, ctx: FlowContext, run_dir: Path,
                 f"{' (end reached)' if d['reached_end'] else ' (limit hit)'}"), {}, []
 
     if action == "tap":
-        d = _tap_label(cfg["label"])
+        d = _tap_label(cfg["label"], **_index_kw(_index_arg(action, cfg.get("index"))))
         _note_tiebreak(ctx, d)
-        return f"tapped '{d['label']}' at ({d['x']},{d['y']})", {}, []
+        return f"tapped '{d['label']}'{_at_index(d)} at ({d['x']},{d['y']})", {}, []
 
     if action == "tap_any":
-        d = _tap_any(cfg["labels"])
+        d = _tap_any(cfg["labels"], **_index_kw(_index_arg(action, cfg.get("index"))))
         _note_tiebreak(ctx, d)
-        return f"tapped '{d['label']}' (tried: {d['tried']})", {}, []
+        return f"tapped '{d['label']}'{_at_index(d)} (tried: {d['tried']})", {}, []
 
     if action == "set_text":
         d = _set_text(cfg["label"], cfg["value"],
-                      hide_keyboard=cfg.get("hide_keyboard", True))
+                      hide_keyboard=cfg.get("hide_keyboard", True),
+                      **_index_kw(_index_arg(action, cfg.get("index"))))
         _note_tiebreak(ctx, d)
-        return (f"set '{d['label']}' = '{d['value']}' "
+        return (f"set '{d['label']}'{_at_index(d)} = '{d['value']}' "
                 f"(keyboard: {d['hide_method']})"), {}, []
 
     if action == "scroll_to":
         d = _scroll_to(cfg["label"], cfg.get("direction", "down"),
-                       cfg.get("max_scrolls", 8), cfg.get("tap", False))
+                       cfg.get("max_scrolls", 8), cfg.get("tap", False),
+                       **_index_kw(_index_arg(action, cfg.get("index"))))
         _note_tiebreak(ctx, d)
         extra = ", tapped" if d["tapped"] else ""
-        return f"scrolled {d['scrolls']}x to '{d['label']}'{extra}", {}, []
+        return f"scrolled {d['scrolls']}x to '{d['label']}'{_at_index(d)}{extra}", {}, []
 
     if action == "press_key":
         d = _press_key(cfg["key"])
@@ -1003,7 +1042,8 @@ def _dispatch(action: str, cfg: dict, ctx: FlowContext, run_dir: Path,
 
     if action == "capture":
         d = _capture(cfg["var"], cfg["from"]["label"],
-                     attr=cfg.get("attr", "text"))
+                     attr=cfg.get("attr", "text"),
+                     **_index_kw(_index_arg(action, cfg["from"].get("index"))))
         _note_tiebreak(ctx, d)
         ctx.set(d["var"], d["value"])
         return f"{d['var']} = {d['value']!r} (from '{d['label']}')", \

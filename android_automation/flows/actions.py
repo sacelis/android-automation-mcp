@@ -45,43 +45,71 @@ def _snapshot() -> str | None:
         return None
 
 
-def _tap_label(label: str, settle: bool = True) -> dict:
-    r = res.resolve(label, strict=True)
+# `index` (see resolver.normalize_index) picks one of several label matches.
+# It counts only the matches on the screen being read: a scroll_to that
+# passes the label on an earlier screen never reaches a later one.
+
+
+def _out_of_range(what: str, label: str, index: int, r) -> StepFailed:
+    return StepFailed(f"{what}: '{label}' index {index} out of range: "
+                      f"only {r.matches} match(es) on screen")
+
+
+def _tap_label(label: str, settle: bool = True, index=None) -> dict:
+    index = res.normalize_index(index)
+    r = res.resolve(label, strict=True, index=index)
     _check_readable(r)
+    if getattr(r, "out_of_range", False):
+        raise _out_of_range("tap", label, index, r)
     if not r.found:
         raise StepFailed(f"tap: '{label}' not found ({r.reason})")
     if r.ambiguous:
-        raise StepFailed(f"tap: '{label}' ambiguous ({r.matches} matches) — use a more specific label")
+        raise StepFailed(f"tap: '{label}' ambiguous ({r.matches} matches) — {res.ambiguity_hint(r)}")
     _device().shell(f"input tap {r.x} {r.y}", timeout=config.SHELL_TIMEOUT_FAST)
     if settle:
         time.sleep(SETTLE_S)
-    return {"label": label, "x": r.x, "y": r.y, "bounds": r.bounds,
-            "tiebreak": r.tiebreak}
+    out = {"label": label, "x": r.x, "y": r.y, "bounds": r.bounds,
+           "tiebreak": r.tiebreak}
+    if index is not None:
+        out["index"] = index
+    return out
 
 
-def _tap_any(labels: list[str], settle: bool = True) -> dict:
+def _tap_any(labels: list[str], settle: bool = True, index=None) -> dict:
+    """Tap the first label that resolves uniquely (or to the index-th match).
+
+    A label with fewer matches than `index` is skipped, like an ambiguous one.
+    """
+    index = res.normalize_index(index)
     tried = []
     for label in labels:
-        r = res.resolve(label, strict=True)
+        r = res.resolve(label, strict=True, index=index)
         _check_readable(r)
         tried.append(label)
         if r.found and not r.ambiguous:
             _device().shell(f"input tap {r.x} {r.y}", timeout=config.SHELL_TIMEOUT_FAST)
             if settle:
                 time.sleep(SETTLE_S)
-            return {"label": label, "x": r.x, "y": r.y, "tried": tried,
-                    "tiebreak": r.tiebreak}
-    raise StepFailed(f"tap_any: none of {labels} resolved uniquely (tried: {tried})")
+            out = {"label": label, "x": r.x, "y": r.y, "tried": tried,
+                   "tiebreak": r.tiebreak}
+            if index is not None:
+                out["index"] = index
+            return out
+    raise StepFailed(f"tap_any: none of {labels} resolved uniquely (tried: {tried})"
+                     + (f" with index {index}" if index is not None else ""))
 
 
-def _set_text(label: str, value: str, hide_keyboard: bool = True) -> dict:
+def _set_text(label: str, value: str, hide_keyboard: bool = True, index=None) -> dict:
+    index = res.normalize_index(index)
     xml = _snapshot()
-    r = res.resolve_text_field(label, xml_str=xml, strict=True)
+    r = res.resolve_text_field(label, xml_str=xml, strict=True, index=index)
     _check_readable(r)
+    if getattr(r, "out_of_range", False):
+        raise _out_of_range("set_text", label, index, r)
     if not r.found:
         raise StepFailed(f"set_text: editable field '{label}' not found ({r.reason})")
     if r.ambiguous:
-        raise StepFailed(f"set_text: '{label}' ambiguous ({r.matches} matches) — use a more specific label")
+        raise StepFailed(f"set_text: '{label}' ambiguous ({r.matches} matches) — {res.ambiguity_hint(r)}")
     device = _device()
     device.shell(f"input tap {r.x} {r.y}", timeout=config.SHELL_TIMEOUT_FAST)
     time.sleep(0.4)
@@ -97,19 +125,25 @@ def _set_text(label: str, value: str, hide_keyboard: bool = True) -> dict:
     if hide_keyboard:
         hide_result = dev.hide_keyboard(device)
         hide_method = hide_result.get("method", "unknown")
-    return {"label": label, "value": value, "typing_path": res_["path"],
-            "verified": res_["verified"], "note": res_["note"], "field": r.bounds,
-            "hide_method": hide_method, "tiebreak": r.tiebreak}
+    out = {"label": label, "value": value, "typing_path": res_["path"],
+           "verified": res_["verified"], "note": res_["note"], "field": r.bounds,
+           "hide_method": hide_method, "tiebreak": r.tiebreak}
+    if index is not None:
+        out["index"] = index
+    return out
 
 
 def _scroll_to(label: str, direction: str = "down", max_scrolls: int = 8,
-               tap: bool = False) -> dict:
+               tap: bool = False, index=None) -> dict:
+    """Scroll until the label shows. Stops at the first screen where the label
+    appears, or where it is out of range for `index` (too few matches there)."""
+    index = res.normalize_index(index)
     xml = _snapshot()
-    r = res.resolve(label, strict=True, xml_str=xml)
+    r = res.resolve(label, strict=True, xml_str=xml, index=index)
     _check_readable(r)
     scrolls = 0
     reached_end = False
-    if not r.found:
+    if not (r.found or getattr(r, "out_of_range", False)):
         viewport = get_viewport()  # one read for the whole scroll, not per swipe
         stable = 0
         for _ in range(max_scrolls):
@@ -120,9 +154,9 @@ def _scroll_to(label: str, direction: str = "down", max_scrolls: int = 8,
                 direction=direction, pre_xml=xml, viewport=viewport, post_xml_out=post)
             scrolls += 1
             before, xml = xml, (post[0] if post else None)
-            r = res.resolve(label, strict=True, xml_str=xml)
+            r = res.resolve(label, strict=True, xml_str=xml, index=index)
             _check_readable(r)
-            if r.found:
+            if r.found or getattr(r, "out_of_range", False):
                 break
             # End of list: two consecutive swipes that changed nothing. A viewport
             # swipe has no container signature, so the trees themselves are
@@ -138,17 +172,23 @@ def _scroll_to(label: str, direction: str = "down", max_scrolls: int = 8,
                 if stable >= 2:
                     reached_end = True
                     break
+    if getattr(r, "out_of_range", False):
+        raise _out_of_range("scroll_to", label, index, r)
     if not r.found:
         raise StepFailed(f"scroll_to: '{label}' not found after {scrolls} scrolls"
                          f" (reached_end={reached_end})")
     if r.ambiguous:
-        raise StepFailed(f"scroll_to: '{label}' ambiguous ({r.matches} matches)")
+        raise StepFailed(f"scroll_to: '{label}' ambiguous ({r.matches} matches) — "
+                         f"{res.ambiguity_hint(r)}")
     tapped = False
     if tap:
         _device().shell(f"input tap {r.x} {r.y}", timeout=config.SHELL_TIMEOUT_FAST)
         tapped = True
-    return {"label": label, "x": r.x, "y": r.y, "scrolls": scrolls, "tapped": tapped,
-            "tiebreak": r.tiebreak}
+    out = {"label": label, "x": r.x, "y": r.y, "scrolls": scrolls, "tapped": tapped,
+           "tiebreak": r.tiebreak}
+    if index is not None:
+        out["index"] = index
+    return out
 
 
 def _tap_xy(x: int, y: int) -> dict:
@@ -156,25 +196,33 @@ def _tap_xy(x: int, y: int) -> dict:
     return {"x": int(x), "y": int(y)}
 
 
-def _long_press(label, x, y, duration_ms: int = 1000) -> dict:
+def _long_press(label, x, y, duration_ms: int = 1000, index=None) -> dict:
     """Press and hold an element (by label) or a point (x, y)."""
+    index = res.normalize_index(index)
     tiebreak = None
     if label:
-        r = res.resolve(label, strict=True)
+        r = res.resolve(label, strict=True, index=index)
         _check_readable(r)
+        if getattr(r, "out_of_range", False):
+            raise _out_of_range("long_press", label, index, r)
         if not r.found:
             raise StepFailed(f"long_press: '{label}' not found ({r.reason})")
         if r.ambiguous:
             raise StepFailed(f"long_press: '{label}' ambiguous ({r.matches} matches)"
-                             " — use a more specific label")
+                             f" — {res.ambiguity_hint(r)}")
         x, y, tiebreak = r.x, r.y, r.tiebreak
         target = f"'{label}'"
     else:
+        if index is not None:
+            raise StepFailed("long_press: 'index' needs a 'label'")
         target = f"({x},{y})"
     _device().shell(f"input swipe {int(x)} {int(y)} {int(x)} {int(y)} {duration_ms}",
                     timeout=config.SHELL_TIMEOUT_NORMAL)
-    return {"target": target, "x": x, "y": y, "duration_ms": duration_ms,
-            "tiebreak": tiebreak}
+    out = {"target": target, "x": x, "y": y, "duration_ms": duration_ms,
+           "tiebreak": tiebreak}
+    if index is not None:
+        out["index"] = index
+    return out
 
 
 def _swipe(cfg: dict) -> dict:
@@ -473,16 +521,23 @@ def _wait_until(cond: dict, timeout_s: float = 15, ctx: FlowContext | None = Non
     raise StepFailed(f"wait_until: timed out after {timeout_s}s — {last_detail}")
 
 
-def _capture(var: str, label: str, attr: str = "text") -> dict:
-    r = res.resolve(label, strict=True)
+def _capture(var: str, label: str, attr: str = "text", index=None) -> dict:
+    index = res.normalize_index(index)
+    r = res.resolve(label, strict=True, index=index)
     _check_readable(r)
+    if getattr(r, "out_of_range", False):
+        raise _out_of_range("capture", label, index, r)
     if not r.found:
         raise StepFailed(f"capture: '{label}' not found ({r.reason})")
     if r.ambiguous:
-        raise StepFailed(f"capture: '{label}' ambiguous ({r.matches} matches)")
+        raise StepFailed(f"capture: '{label}' ambiguous ({r.matches} matches) — "
+                         f"{res.ambiguity_hint(r)}")
     value = r.text if attr == "text" else r.desc
-    return {"var": var, "value": value or "", "label": label,
-            "tiebreak": r.tiebreak}
+    out = {"var": var, "value": value or "", "label": label,
+           "tiebreak": r.tiebreak}
+    if index is not None:
+        out["index"] = index
+    return out
 
 
 def _assert(cond: dict, ctx: FlowContext) -> dict:

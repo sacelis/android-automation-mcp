@@ -239,18 +239,41 @@ def _tiebreak_field(r) -> dict:
     return {"tiebreak": r.tiebreak} if r.tiebreak else {}
 
 
+def _parse_index(args: dict):
+    """(index, error_reply): the optional `index` arg, or the error reply for a bad one."""
+    try:
+        return res.normalize_index(args.get("index")), None
+    except res.InvalidIndex as exc:
+        return None, TextContent(type="text", text=to_json({"status": "error", "message": str(exc)}))
+
+
+def _not_found_reply(label: str, r) -> dict:
+    """not_found reply; an out-of-range index also reports how many matches exist."""
+    reply = {"status": "not_found", "label": label, "reason": r.reason}
+    if getattr(r, "out_of_range", False):
+        reply["matches"] = r.matches
+    return reply
+
+
+def _ambiguous_reply(label: str, r, **extra) -> dict:
+    return {"status": "ambiguous", "label": label, "matches": r.all_matches,
+            "hint": res.ambiguity_hint(r), **extra}
+
+
 def handle_tap_text(args: dict) -> list:
     """Tap an element by its label — the MCP resolves it to a clickable target."""
     label = args.get("label", "").strip()
     if not label:
         return [TextContent(type="text", text=to_json({"status": "error", "message": "label is required"}))]
-    r = res.resolve(label)
+    index, bad = _parse_index(args)
+    if bad:
+        return [bad]
+    r = res.resolve(label, index=index)
     if not r.found:
-        return [TextContent(type="text", text=to_json({"status": "not_found", "label": label, "reason": r.reason}))]
+        return [TextContent(type="text", text=to_json(_not_found_reply(label, r)))]
     if r.ambiguous:
-        return [TextContent(type="text", text=to_json({
-            "status": "ambiguous", "label": label, "matches": r.all_matches,
-            "message": "Multiple matches — use a more specific label, or tap(x, y)."}))]
+        return [TextContent(type="text", text=to_json(_ambiguous_reply(
+            label, r, message="Multiple matches — pass index, use a more specific label, or tap(x, y).")))]
     return _maybe_ui_diff(args, lambda: _do_tap_text(label, r))
 
 
@@ -315,11 +338,17 @@ def handle_scroll_to_text(args: dict) -> list:
     percentage = args.get("percentage", 0.85)
     if not label:
         return [TextContent(type="text", text=to_json({"status": "error", "message": "label is required"}))]
+    index, bad = _parse_index(args)
+    if bad:
+        return [bad]
 
-    r = res.resolve(label)
+    r = res.resolve(label, index=index)
     scrolls = 0
     reached_end = False
-    if not r.found:
+    # Stop as soon as the label is found, or as soon as an index is out of range:
+    # the label is on screen, just with fewer matches than requested, so scrolling
+    # further cannot satisfy the request and would only move the list away.
+    if not (r.found or getattr(r, "out_of_range", False)):
         prev_sig = _scroll_container_sig(container, direction)
         stable = 0
         for _ in range(max_scrolls):
@@ -327,8 +356,8 @@ def handle_scroll_to_text(args: dict) -> list:
                 direction=direction, container_bounds=container, percentage=percentage,
             )
             scrolls += 1
-            r = res.resolve(label)
-            if r.found:
+            r = res.resolve(label, index=index)
+            if r.found or getattr(r, "out_of_range", False):
                 break
             # Content-based end detection: stop only when two consecutive
             # scrolls leave the scroll container's children unchanged.
@@ -343,11 +372,10 @@ def handle_scroll_to_text(args: dict) -> list:
             prev_sig = cur_sig
     if not r.found:
         return [TextContent(type="text", text=to_json({
-            "status": "not_found", "label": label, "scrolls": scrolls,
-            "reached_end": reached_end, "direction": direction, "reason": r.reason}))]
+            **_not_found_reply(label, r), "scrolls": scrolls,
+            "reached_end": reached_end, "direction": direction}))]
     if r.ambiguous and do_tap:
-        return [TextContent(type="text", text=to_json({
-            "status": "ambiguous", "label": label, "matches": r.all_matches, "scrolls": scrolls}))]
+        return [TextContent(type="text", text=to_json(_ambiguous_reply(label, r, scrolls=scrolls)))]
 
     tapped = False
     if do_tap and not r.ambiguous:
@@ -465,12 +493,14 @@ def handle_set_text_in(args: dict) -> list:
     text = args.get("value", args.get("text", ""))
     if not label:
         return [TextContent(type="text", text=to_json({"status": "error", "message": "label is required"}))]
-    r = res.resolve_text_field(label)
+    index, bad = _parse_index(args)
+    if bad:
+        return [bad]
+    r = res.resolve_text_field(label, index=index)
     if not r.found:
-        return [TextContent(type="text", text=to_json({"status": "not_found", "label": label, "reason": r.reason}))]
+        return [TextContent(type="text", text=to_json(_not_found_reply(label, r)))]
     if r.ambiguous:
-        return [TextContent(type="text", text=to_json({
-            "status": "ambiguous", "label": label, "matches": r.all_matches}))]
+        return [TextContent(type="text", text=to_json(_ambiguous_reply(label, r)))]
 
     device = dev.get_device()
     device.shell(f"input tap {r.x} {r.y}", timeout=config.SHELL_TIMEOUT_FAST)
@@ -494,10 +524,14 @@ def handle_tap_any(args: dict) -> list:
     labels = args.get("labels", [])
     if not labels:
         return [TextContent(type="text", text=to_json({"status": "error", "message": "labels is required"}))]
+    index, bad = _parse_index(args)
+    if bad:
+        return [bad]
 
     def _act() -> list:
         for label in labels:
-            r = res.resolve(label)
+            # A label with fewer matches than `index` is skipped, like an ambiguous one.
+            r = res.resolve(label, index=index)
             if r.found and not r.ambiguous:
                 dev.get_device().shell(f"input tap {r.x} {r.y}", timeout=config.SHELL_TIMEOUT_FAST)
                 return [TextContent(type="text", text=to_json({
@@ -649,15 +683,16 @@ def handle_tap_and_verify(args: dict) -> list:
 def handle_set_text(args: dict) -> list:
     # label= focuses that field first, folding set_text_in into set_text.
     label = (args.get("label") or "").strip()
+    index, bad = _parse_index(args)
+    if bad:
+        return [bad]
     if label:
-        r = res.resolve(label)
+        r = res.resolve(label, index=index)
         if not r.found:
-            return [TextContent(type="text", text=to_json(
-                {"status": "not_found", "label": label, "reason": r.reason}))]
+            return [TextContent(type="text", text=to_json(_not_found_reply(label, r)))]
         if r.ambiguous:
-            return [TextContent(type="text", text=to_json({
-                "status": "ambiguous", "label": label, "matches": r.all_matches,
-                "message": "Multiple matches — pass a more specific label or tap(x, y) first."}))]
+            return [TextContent(type="text", text=to_json(_ambiguous_reply(
+                label, r, message="Multiple matches — pass index, a more specific label, or tap(x, y) first.")))]
         dev.get_device().shell(f"input tap {r.x} {r.y}", timeout=config.SHELL_TIMEOUT_FAST)
         time.sleep(0.2)
 

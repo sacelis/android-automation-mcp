@@ -326,6 +326,7 @@ def _build_tool_defs() -> list:
                 "type": "object",
                 "properties": {
                     "label": {"type": "string", "description": "Visible label to tap, e.g. 'Join Restaurant', 'Tables', 'Go to Shifts'"},
+                    "index": {"type": ["integer", "string"], "description": "1-based, 'first', 'last' or negative from end"},
                     "diff": {"type": "boolean", "description": "Append the UI diff (default true; false = just the one-line result)"},
                 },
                 "required": ["label"],
@@ -338,6 +339,7 @@ def _build_tool_defs() -> list:
                 "type": "object",
                 "properties": {
                     "label": {"type": "string", "description": "Label to find"},
+                    "index": {"type": ["integer", "string"], "description": "1-based, 'first', 'last' or negative from end"},
                     "direction": {"type": "string", "enum": ["up", "down", "left", "right"], "description": "Scroll direction (default down)"},
                     "max_scrolls": {"type": "integer", "description": "Max scroll steps (default 8)"},
                     "container": {"type": "string", "description": "Container bounds '[x1,y1][x2,y2]'. Omit for viewport."},
@@ -367,6 +369,7 @@ def _build_tool_defs() -> list:
                 "type": "object",
                 "properties": {
                     "label": {"type": "string", "description": "Field label or placeholder text"},
+                    "index": {"type": ["integer", "string"], "description": "1-based, 'first', 'last' or negative from end"},
                     "value": {"type": "string", "description": "Text to type"},
                     "diff": {"type": "boolean", "description": "Append the UI diff (default true; false = just the one-line result)"},
                 },
@@ -380,6 +383,7 @@ def _build_tool_defs() -> list:
                 "type": "object",
                 "properties": {
                     "labels": {"type": "array", "items": {"type": "string"}, "description": "Candidate labels, tried in order"},
+                    "index": {"type": ["integer", "string"], "description": "1-based, 'first', 'last' or negative from end"},
                     "diff": {"type": "boolean", "description": "Append the UI diff (default true; false = just the one-line result)"},
                 },
                 "required": ["labels"],
@@ -436,6 +440,7 @@ def _build_tool_defs() -> list:
                 "properties": {
                     "text": {"type": "string", "description": "Text to input"},
                     "label": {"type": "string", "description": "Focus this field first (placeholder or label above it)"},
+                    "index": {"type": ["integer", "string"], "description": "1-based, 'first', 'last' or negative from end"},
                     "clear_text": {"type": "boolean", "description": "Whether to clear existing content first (default: true)"},
                     "hide_keyboard": {"type": "boolean", "description": "Whether to dismiss keyboard overlay (default: true)"},
                     "diff": {"type": "boolean", "description": "Append the UI diff (default true; false = just the one-line result)"},
