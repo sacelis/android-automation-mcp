@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import base64
+import json
 import re
 import time
+import uuid
 from pathlib import Path
 
 from .. import device as dev
@@ -195,25 +198,63 @@ def _swipe(cfg: dict) -> dict:
     return {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "duration_ms": dur}
 
 
-def _touch_device(device) -> tuple[str, int, int]:
-    """(event node, max X, max Y) of the multi-touch screen, from `getevent -p`."""
-    out = device.shell("getevent -p", timeout=config.SHELL_TIMEOUT_NORMAL)
-    for block in re.split(r"(?=add device \d+:)", out):
-        m = re.match(r"add device \d+: (\S+)", block)
-        mx = re.search(r"0035\s*:.*?max (\d+)", block)
-        my = re.search(r"0036\s*:.*?max (\d+)", block)
-        if m and mx and my:
-            return m.group(1), int(mx.group(1)), int(my.group(1))
-    raise StepFailed("pinch: no multi-touch input device found on this device")
+def _uinput_script(name: str, w: int, h: int, frames: list, gap_ms: int) -> str:
+    """The JSON command stream for ``uinput``: a virtual 2-slot touchscreen
+    whose axes are screen pixels, one inject per frame, then release; the device goes away when uinput exits."""
+    ev = {"EV_SYN": 0, "EV_KEY": 1, "EV_ABS": 3}
+    code = {"SYN_REPORT": 0, "BTN_TOUCH": 330, "ABS_MT_SLOT": 47,
+            "ABS_MT_TRACKING_ID": 57, "ABS_MT_POSITION_X": 53, "ABS_MT_POSITION_Y": 54}
 
+    def inj(*triples):
+        flat = [n for t, c, v in triples for n in (ev[t], code[c], v)]
+        return {"id": 1, "command": "inject", "events": flat}
 
-_SENDEVENT_ERR = re.compile(r"permission denied|not permitted|no such file|inaccessible|not found|invalid", re.I)
+    def finger(slot, x, y):
+        return [("EV_ABS", "ABS_MT_SLOT", slot), ("EV_ABS", "ABS_MT_POSITION_X", int(x)),
+                ("EV_ABS", "ABS_MT_POSITION_Y", int(y))]
+
+    def absinfo(c, mx):
+        return {"code": c, "info": {"value": 0, "minimum": 0, "maximum": mx,
+                                    "fuzz": 0, "flat": 0, "resolution": 0}}
+
+    cmds = [{
+        "id": 1, "command": "register", "name": name, "vid": 0x18d1, "pid": 0x4e11,
+        "bus": "USB",
+        # API 34's uinput takes numeric control codes and event/key/abs/prop
+        # numbers (UI_SET_EVBIT=100, KEYBIT=101, ABSBIT=103, PROPBIT=110);
+        # symbolic names only arrived later.
+        "configuration": [
+            {"type": 100, "data": [ev["EV_KEY"], ev["EV_ABS"], ev["EV_SYN"]]},
+            {"type": 101, "data": [code["BTN_TOUCH"]]},
+            {"type": 103, "data": [code["ABS_MT_SLOT"], code["ABS_MT_TRACKING_ID"],
+                                   code["ABS_MT_POSITION_X"], code["ABS_MT_POSITION_Y"]]},
+            {"type": 110, "data": [1]}],  # INPUT_PROP_DIRECT
+        "abs_info": [absinfo(code["ABS_MT_SLOT"], 1), absinfo(code["ABS_MT_TRACKING_ID"], 65535),
+                     absinfo(code["ABS_MT_POSITION_X"], w - 1),
+                     absinfo(code["ABS_MT_POSITION_Y"], h - 1)]},
+        {"id": 1, "command": "delay", "duration": 500}]
+    (x0a, y0a), (x0b, y0b) = frames[0]
+    cmds.append(inj(("EV_ABS", "ABS_MT_SLOT", 0), ("EV_ABS", "ABS_MT_TRACKING_ID", 1),
+                    ("EV_ABS", "ABS_MT_POSITION_X", x0a), ("EV_ABS", "ABS_MT_POSITION_Y", y0a),
+                    ("EV_ABS", "ABS_MT_SLOT", 1), ("EV_ABS", "ABS_MT_TRACKING_ID", 2),
+                    ("EV_ABS", "ABS_MT_POSITION_X", x0b), ("EV_ABS", "ABS_MT_POSITION_Y", y0b),
+                    ("EV_KEY", "BTN_TOUCH", 1), ("EV_SYN", "SYN_REPORT", 0)))
+    for a, b in frames[1:]:
+        cmds.append({"id": 1, "command": "delay", "duration": gap_ms})
+        cmds.append(inj(*finger(0, *a), *finger(1, *b), ("EV_SYN", "SYN_REPORT", 0)))
+    cmds.append(inj(("EV_ABS", "ABS_MT_SLOT", 0), ("EV_ABS", "ABS_MT_TRACKING_ID", -1),
+                    ("EV_ABS", "ABS_MT_SLOT", 1), ("EV_ABS", "ABS_MT_TRACKING_ID", -1),
+                    ("EV_KEY", "BTN_TOUCH", 0), ("EV_SYN", "SYN_REPORT", 0)))
+    # No `unregister` on API 34: the device is destroyed when uinput exits.
+    cmds.append({"id": 1, "command": "delay", "duration": 300})
+    return "\n".join(json.dumps(c) for c in cmds) + "\n"
 
 
 def _pinch(cfg: dict) -> dict:
     """Two-finger pinch. ``direction: out`` spreads the fingers (zoom in),
-    ``in`` brings them together (zoom out). Needs multi-touch event injection,
-    which plain ``input`` lacks, so it writes raw events with ``sendevent``."""
+    ``in`` brings them together (zoom out). Plain ``input`` has no multi-touch,
+    so this registers a virtual touchscreen with Android's ``uinput`` command
+    (no root), drives two slots through it, and removes it again."""
     direction = cfg.get("direction", "out")
     if direction not in ("in", "out"):
         raise StepFailed("pinch: direction must be 'in' or 'out'")
@@ -226,34 +267,34 @@ def _pinch(cfg: dict) -> dict:
     r0, r1 = (near, far) if direction == "out" else (far, near)
     dur = int(cfg.get("duration_ms", 400))
     steps = max(int(cfg.get("steps", 10)), 2)
-    device = _device()
-    node, max_x, max_y = _touch_device(device)
-    sx, sy = max_x / max(w, 1), max_y / max(h, 1)
-
-    def ev(t, c, v):
-        return f"sendevent {node} {t} {c} {v}"
-
-    def pos(slot, x, y):
-        return [ev(3, 47, slot), ev(3, 53, int(x * sx)), ev(3, 54, int(y * sy))]
-
-    down = [ev(3, 47, 0), ev(3, 57, 100), ev(3, 47, 1), ev(3, 57, 101), ev(1, 330, 1)]
-    up = [ev(3, 47, 0), ev(3, 57, 4294967295), ev(3, 47, 1), ev(3, 57, 4294967295),
-          ev(1, 330, 0), ev(0, 0, 0)]
     frames = []
     for i in range(steps + 1):
         r = r0 + (r1 - r0) * i / steps
-        frames.append(pos(0, cx - r, cy) + pos(1, cx + r, cy) + [ev(0, 0, 0)])
-    gap = f"sleep {dur / 1000 / (steps + 1):.3f}"
-    script = "; ".join(down + ["; ".join(f) + "; " + gap for f in frames] + up)
-    timeout = config.SHELL_TIMEOUT_NORMAL + int(dur / 1000)
-    out = device.shell(script, timeout=timeout) or ""
-    if _SENDEVENT_ERR.search(out):
-        # The shell user often may not write /dev/input (SELinux); a rootable
-        # build (emulator, userdebug) can via `su`.
-        out = device.shell(f"su 0 sh -c '{script}'", timeout=timeout) or ""
-        if _SENDEVENT_ERR.search(out):
-            raise StepFailed("pinch: sendevent failed (root needed to inject "
-                             f"multi-touch on this device): {out.strip()[:200]}")
+        frames.append(((int(cx - r), cy), (int(cx + r), cy)))
+    gap_ms = max(dur // steps, 1)
+    # Unique per run, so a device left by a failed run cannot collide.
+    name = f"aamcp-pinch-{uuid.uuid4().hex[:8]}"
+    script = _uinput_script(name, w, h, frames, gap_ms)
+    path = f"/data/local/tmp/{name}.json"
+    b64 = base64.b64encode(script.encode()).decode()
+    device = _device()
+    timeout = config.SHELL_TIMEOUT_NORMAL + int((dur + 1000) / 1000) + 2
+    try:
+        device.shell(f"echo {b64} | base64 -d > {path}", timeout=config.SHELL_TIMEOUT_NORMAL)
+        out = device.shell(f"uinput {path} 2>&1; echo uinput-rc=$?", timeout=timeout) or ""
+    except Exception as e:
+        raise StepFailed(f"pinch: uinput failed: {str(e)[:200]}")
+    finally:
+        # The process exiting closes /dev/uinput, which destroys the virtual
+        # device even when the script died before `unregister`.
+        try:
+            device.shell(f"rm -f {path}", timeout=config.SHELL_TIMEOUT_FAST)
+        except Exception:
+            pass
+    if "uinput-rc=0" not in out:
+        detail = out.replace("uinput-rc=", "exit ").strip()[:200]
+        raise StepFailed("pinch: uinput unavailable or failed (needs the `uinput` "
+                         f"command, Android 12+): {detail}")
     return {"direction": direction, "x": cx, "y": cy, "from": 2 * r0, "to": 2 * r1}
 
 

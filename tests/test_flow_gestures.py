@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import json
+
 import pytest
 
 from android_automation.flows import actions
@@ -10,22 +13,26 @@ from android_automation.flows.inline import steps_to_flow
 from android_automation.flows.models import FlowDef
 from android_automation.flows.parser import validate_flow
 
-GETEVENT = """add device 1: /dev/input/event3
-  name:     "virtio_input_multi_touch_1"
-  events:
-    ABS (0003): 002f  : value 0, min 0, max 9, fuzz 0, flat 0, resolution 0
-                0035  : value 0, min 0, max 32767, fuzz 0, flat 0, resolution 0
-                0036  : value 0, min 0, max 32767, fuzz 0, flat 0, resolution 0
-"""
-
-
 class FakeDevice:
-    def __init__(self):
+    """Records shell commands; `uinput` reports success unless told otherwise."""
+
+    def __init__(self, uinput_out="uinput-rc=0\n", fail_on=None):
         self.cmds = []
+        self.uinput_out = uinput_out
+        self.fail_on = fail_on
 
     def shell(self, cmd, timeout=None):
         self.cmds.append(cmd)
-        return GETEVENT if cmd.startswith("getevent") else ""
+        if self.fail_on and cmd.startswith(self.fail_on):
+            raise RuntimeError("adb broke")
+        return self.uinput_out if cmd.startswith("uinput ") else ""
+
+
+def _stream(dev):
+    """The JSON commands written to the temp file by the (mocked) shell."""
+    echo = next(c for c in dev.cmds if c.startswith("echo "))
+    raw = base64.b64decode(echo.split()[1])
+    return [json.loads(line) for line in raw.decode().splitlines()]
 
 
 @pytest.fixture
@@ -83,23 +90,69 @@ def test_tap_xy(dev):
 def test_pinch_out_spreads_fingers(dev):
     d = actions._pinch({"direction": "out"})
     assert d["to"] > d["from"]
-    script = dev.cmds[-1]
-    assert script.count("sendevent /dev/input/event3 3 57 100") == 1
-    assert "3 57 4294967295" in script
+    cmds = _stream(dev)
+    reg = cmds[0]
+    assert reg["command"] == "register" and reg["name"].startswith("aamcp-pinch-")
+    # Axes are screen pixels: max = size - 1 (viewport 1000x2000).
+    absinfo = {a["code"]: a["info"]["maximum"] for a in reg["abs_info"]}
+    assert absinfo[53] == 999 and absinfo[54] == 1999 and absinfo[47] == 1
+    injects = [c for c in cmds if c["command"] == "inject"]
+    first, last = injects[0]["events"], injects[-1]["events"]
+    triples = lambda e: [tuple(e[i:i + 3]) for i in range(0, len(e), 3)]
+    # Two slots with distinct tracking ids go down together with BTN_TOUCH.
+    assert (3, 47, 0) in triples(first) and (3, 47, 1) in triples(first)
+    assert (3, 57, 1) in triples(first) and (3, 57, 2) in triples(first)
+    assert (1, 330, 1) in triples(first)
+    # Fingers end released: tracking id -1 on both slots, BTN_TOUCH up.
+    assert triples(last).count((3, 57, -1)) == 2 and (1, 330, 0) in triples(last)
+    # Every inject ends with SYN_REPORT, and the finger gap grows for `out`.
+    assert all(i["events"][-3:] == [0, 0, 0] for i in injects)
+    xs = [[t[2] for t in triples(i["events"]) if t[:2] == (3, 53)] for i in injects[1:-1]]
+    assert xs[-1][1] - xs[-1][0] > xs[0][1] - xs[0][0] > 0
+    assert any(c["command"] == "delay" for c in cmds)
 
 
 def test_pinch_in_closes_fingers(dev):
-    assert actions._pinch({"direction": "in"})["to"] < actions._pinch({"direction": "in"})["from"]
+    d = actions._pinch({"direction": "in"})
+    assert d["to"] < d["from"]
+    injects = [c for c in _stream(dev) if c["command"] == "inject"]
+    left = [i["events"][i["events"].index(53) + 1] for i in injects[1:-1]]
+    assert left[0] < left[-1]  # left finger moves toward the centre
 
 
-def test_pinch_without_touch_device(monkeypatch):
-    class Bare(FakeDevice):
-        def shell(self, cmd, timeout=None):
-            return ""
-    monkeypatch.setattr(actions, "_device", lambda: Bare())
+def test_pinch_runs_uinput_on_temp_file_and_cleans_up(dev):
+    actions._pinch({})
+    assert dev.cmds[0].startswith("echo ") and dev.cmds[0].endswith(".json")
+    path = dev.cmds[0].rsplit("> ", 1)[1]
+    assert dev.cmds[1].startswith(f"uinput {path} ")
+    assert dev.cmds[-1] == f"rm -f {path}"
+    assert path.startswith("/data/local/tmp/aamcp-pinch-")
+
+
+def test_pinch_device_name_is_unique_per_run(dev):
+    actions._pinch({})
+    first = _stream(dev)[0]["name"]
+    dev.cmds.clear()
+    actions._pinch({})
+    assert _stream(dev)[0]["name"] != first
+
+
+def test_pinch_fails_clearly_when_uinput_unavailable(monkeypatch):
+    d = FakeDevice(uinput_out="/system/bin/sh: uinput: inaccessible or not found\nuinput-rc=127\n")
+    monkeypatch.setattr(actions, "_device", lambda: d)
     monkeypatch.setattr(actions, "get_viewport", lambda: {"w": 1000, "h": 2000})
-    with pytest.raises(StepFailed, match="multi-touch"):
+    with pytest.raises(StepFailed, match="uinput unavailable or failed"):
         actions._pinch({})
+    assert d.cmds[-1].startswith("rm -f ")  # temp file still removed
+
+
+def test_pinch_shell_error_is_step_failure_and_cleans_up(monkeypatch):
+    d = FakeDevice(fail_on="uinput ")
+    monkeypatch.setattr(actions, "_device", lambda: d)
+    monkeypatch.setattr(actions, "get_viewport", lambda: {"w": 1000, "h": 2000})
+    with pytest.raises(StepFailed, match="uinput failed"):
+        actions._pinch({})
+    assert d.cmds[-1].startswith("rm -f ")
 
 
 def test_scroll_to_end_stops_when_nothing_moves(monkeypatch):
@@ -115,27 +168,3 @@ def test_scroll_to_end_stops_when_nothing_moves(monkeypatch):
     monkeypatch.setattr(actions.analysis, "perform_scroll", fake_scroll)
     d = actions._scroll_to_end("down", 15)
     assert d["reached_end"] and d["scrolls"] == 2
-
-
-def test_pinch_retries_with_su_on_permission_denied(monkeypatch):
-    class Denied(FakeDevice):
-        def shell(self, cmd, timeout=None):
-            self.cmds.append(cmd)
-            if cmd.startswith("getevent"):
-                return GETEVENT
-            return "sendevent: /dev/input/event3: Permission denied" if not cmd.startswith("su") else ""
-    d = Denied()
-    monkeypatch.setattr(actions, "_device", lambda: d)
-    monkeypatch.setattr(actions, "get_viewport", lambda: {"w": 1000, "h": 2000})
-    actions._pinch({})
-    assert d.cmds[-1].startswith("su 0 sh -c '")
-
-
-def test_pinch_fails_clearly_when_sendevent_denied_even_as_root(monkeypatch):
-    class Denied(FakeDevice):
-        def shell(self, cmd, timeout=None):
-            return GETEVENT if cmd.startswith("getevent") else "Permission denied"
-    monkeypatch.setattr(actions, "_device", lambda: Denied())
-    monkeypatch.setattr(actions, "get_viewport", lambda: {"w": 1000, "h": 2000})
-    with pytest.raises(StepFailed, match="root needed"):
-        actions._pinch({})
