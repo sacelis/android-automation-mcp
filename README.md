@@ -156,6 +156,20 @@ payload-size controls are in [docs/TOOLS.md](docs/TOOLS.md).
 Failures come back as `{code, message, remediation, context}` with codes such as
 `NO_DEVICE`, `DEVICE_BUSY`, `SESSION_REQUIRED` and `ELEMENT_NOT_FOUND`.
 
+## Command line and CI
+
+The same flows run without an MCP client:
+
+```bash
+android-automation run smoke_suite --apk app-debug.apk --junit out/flows.xml
+android-automation run --flows-dir flows --changed-since origin/main --list
+```
+
+The second form picks only the flows whose `covers:` globs (or files) a change
+touches. Options and exit codes are in
+[docs/FLOWS.md](docs/FLOWS.md#from-the-command-line-and-ci). With no arguments
+`android-automation` starts the MCP server.
+
 ## Configuration
 
 Settings are environment variables. The same names can also be set in a YAML file,

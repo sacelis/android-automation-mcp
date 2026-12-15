@@ -5,6 +5,8 @@
 - New flow/`act` step `open_link: <uri>` (or `{uri, package?}`) opens a deeplink and fails when nothing handles it (#21).
 - UI diffs label the change `screen: new screen` or `screen: update`, by how much of the previous content survived; unchanged bars at the top and bottom are ignored. A scroll that replaces nearly everything can read as a new screen (#22).
 - New flow/`act` step `assert_log: <regex>` (or `{pattern, tag?, package?, timeout_s?}`) waits for a logcat line logged since the run started, without clearing the buffer. Results show the pattern and match count, never the line (#23).
+- New (#19): headless CLI for CI. `android-automation run <flow|suite>...` (also `python -m android_automation run`) with `--apk`, `--serial`, `--input`, `--input-env`, `--artifacts`, `--junit` and `--list`; exit codes 0 passed, 1 flow failed, 2 usage or setup error. No recovery. With no arguments the MCP server starts as before.
+- New (#20): run only the affected flows with `--changed-since <ref>` or `--changed-file`, using a top-level `covers:` list of path globs in flows; `--run-all-on` selects everything.
 
 ## 2.3.1 (2026-12-15)
 

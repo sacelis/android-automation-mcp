@@ -418,6 +418,65 @@ print(result["status"], result["ok"])
 Run it with `PYTHONPATH=/path/to/android-automation-mcp python3 script.py`.
 Keep credentials in the environment, never in the script.
 
+### From the command line and CI
+
+`android-automation run` (or `python -m android_automation run`) runs flows with
+no MCP client, through the same resolution and engine. There is no AI recovery: a
+failed step fails the flow.
+
+```bash
+android-automation run smoke_suite --apk app-debug.apk \
+  --input-env password=TEST_PASSWORD --artifacts out/shots --junit out/flows.xml
+android-automation run --flows-dir flows --changed-since origin/main \
+  --run-all-on '**/*.gradle.kts' --run-all-on 'gradle/**' --list
+```
+
+| Option | Meaning |
+|---|---|
+| `FLOW ...` | Flows or suites, by name or path. None: every `*.yaml` under the flows folder. |
+| `--flows-dir DIR` | The one flows folder. Default: `ANDROID_AUTOMATION_FLOWS_DIR`; with no `FLOW`, also `./flows`. |
+| `--apk FILE` | Install first, keeping app data. Use `launch` with `clear_data: true` for a clean start. |
+| `--serial` | Device. Default: `ANDROID_SERIAL`, else the only connected one. |
+| `--input k=v`, `--input-env k=ENVVAR` | Flow inputs, given to every flow (repeatable). Values are masked in the output and the JUnit report (values of 3 or more characters). Screenshots are not masked. |
+| `--artifacts DIR` | Screenshots go to `DIR/<flow name>/`. |
+| `--junit FILE` | JUnit XML, one test case per flow. |
+| `--changed-since REF`, `--changed-file PATH` | Run only the affected flows (see below). |
+| `--run-all-on GLOB` | A changed file matching it selects every flow (repeatable). |
+| `--list` | Print the selection and the reason; no device is used. |
+
+Exit codes: `0` passed, also when nothing is selected; `1` a flow failed; `2`
+usage or setup error (unknown or invalid flow, missing input, install or device
+problem).
+
+#### Running only the affected flows
+
+Selection is opt-in. A flow declares the sources it tests in a top-level
+`covers:` list of globs, relative to the git repository root (`*` and `?` stay
+inside one folder, `**` crosses folders):
+
+```yaml fragment
+name: checkout
+covers:
+  - app/src/main/java/com/example/app/checkout/**
+  - app/src/main/res/layout/checkout_*.xml
+```
+
+A flow covers what it runs, so it is selected when a changed file is its own file
+or matches its `covers`, or the same is true of any flow it reaches through
+`use`. A flow that nothing matches is skipped, so list build files and shared
+code in `--run-all-on`. A `use` target that cannot be read, or contains `${...}`,
+also selects the flow.
+
+`--changed-since REF` compares with the merge base of `REF` and `HEAD`, and
+includes uncommitted and untracked files. CI needs enough git history for the
+merge base (with GitHub Actions, `actions/checkout` with `fetch-depth: 0`).
+
+A selected piece is not run a second time when a selected suite always runs it
+(a top-level `use` that is not `optional`). The same holds when the piece cannot
+start on its own (a `starts_on` without a first `launch`, or an input that was
+not given) and another selected flow uses it. This also applies when no `FLOW` is
+named; named flows without a change option all run.
+
 ## 12. Validated examples
 
 The worked example in section 3 is a complete flow and passes `validate_flow`

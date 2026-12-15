@@ -64,6 +64,9 @@ def validate_flow(flow: FlowDef, source: str = "") -> list[str]:
             isinstance(flow.max_steps, bool) or not isinstance(flow.max_steps, int)
             or flow.max_steps < 1):
         errors.append(f"flow 'max_steps' must be a positive integer{src}")
+    if not isinstance(flow.covers, list) or not all(
+            isinstance(x, str) and x.strip() for x in flow.covers):
+        errors.append(f"flow 'covers' must be a list of path globs{src}")
     if not isinstance(flow.continue_on_failure, bool):
         errors.append(f"flow 'continue_on_failure' must be true or false{src}")
     elif flow.continue_on_failure and not is_suite(flow.steps):
@@ -284,6 +287,7 @@ def parse_flow(raw: str, source: str = "") -> FlowDef:
         outputs=data.get("outputs") or [],
         max_steps=data.get("max_steps"),
         continue_on_failure=data.get("continue_on_failure", False),
+        covers=data.get("covers") or [],
     )
 
     errors = validate_flow(flow, source)
