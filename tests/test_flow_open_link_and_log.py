@@ -98,6 +98,56 @@ def test_open_link_failures(dev, output, cause):
     assert len([c for c in dev.cmds if c.startswith("am ")]) == 1   # never repeated
 
 
+SECRET_URI = "myapp://flags/x?token=s3cretvalue#frag-s3cret"
+
+
+@pytest.mark.parametrize("uri,masked", [
+    (SECRET_URI, "myapp://flags/x?***#***"),
+    ("myapp://a?t=${tok}", "myapp://a?***"),
+    ("myapp://a#t=1", "myapp://a#***"),
+    ("myapp://a/b", "myapp://a/b"),
+])
+def test_mask_uri(uri, masked):
+    assert actions.mask_uri(uri) == masked
+
+
+@pytest.mark.parametrize("output", [
+    "Error: Activity not started, unable to resolve Intent { dat=myapp://flags/x }\n",
+    f"java.lang.IllegalStateException: bad link {SECRET_URI}\n",
+    "java.lang.IllegalStateException: bad query token=s3cretvalue\n",
+])
+def test_failed_link_never_shows_query_or_fragment(dev, output):
+    dev.am = output
+    result = run_flow(FlowDef(name="t", steps=[
+        {"log": {"message": "hi"}}, {"open_link": {"uri": SECRET_URI}},
+        {"open_link": {"uri": SECRET_URI}}]), recovery=True)
+    dumped = json.dumps(result.to_dict())
+    assert result.status == "needs_recovery"
+    assert "s3cret" not in dumped
+    assert "open_link 'myapp://flags/x?***#***'" in dumped       # step label
+    assert "open_link uri=myapp://flags/x?***#***" in dumped     # remaining steps
+    # The link itself is still sent whole.
+    sent = next(c for c in dev.cmds if c.startswith("am start"))
+    assert SECRET_URI in shlex.split(sent)
+
+
+def test_link_is_masked_in_act_output(dev):
+    dev.am = "Error: Activity not started, unable to resolve Intent { }\n"
+    out = tools.handle_act({"steps": [{"open_link": SECRET_URI}], "return_screen": "none"})
+    assert "failed" in out[0].text and "s3cret" not in out[0].text
+
+
+@pytest.mark.parametrize("error", [RuntimeError, TimeoutError])
+def test_adb_error_quoting_the_command_is_masked(dev, monkeypatch, error):
+    def boom(cmd, timeout=None):
+        raise error(f"command failed: {cmd}")
+
+    monkeypatch.setattr(dev, "shell", boom)
+    result = _run({"open_link": SECRET_URI})
+    assert result.status != "passed"
+    assert "s3cret" not in json.dumps(result.to_dict())
+
+
 def test_assert_log_counts_without_leaking_lines(dev):
     dev.log = (line("1700000000.100", "OkHttp", "<-- 200 old private-value")
                + line("1700000001.000", "OkHttp", "<-- 200 private-value")

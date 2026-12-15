@@ -262,3 +262,17 @@ def test_module_entry_point_runs_the_cli(project):
              "HOME": str(project), "SCREENSHOT_DIR": str(project / "shots")})
     assert proc.returncode == 0, proc.stderr
     assert "run   about" in proc.stdout
+
+
+def test_link_query_is_masked_in_output_and_junit(project, fake_device, capsys, monkeypatch):
+    class Dev:
+        def shell(self, cmd, timeout=None):
+            return "Error: Activity not started, unable to resolve Intent { }\n"
+
+    monkeypatch.setattr("android_automation.flows.actions._device", Dev)
+    _write(project / "flows", "link.yaml", _flow(
+        "link", steps='  - open_link: "myapp://a?token=s3cretvalue#s3cret2"\n'))
+    assert cli.main(["run", "link", "--junit", "r.xml"]) == 1
+    shown = capsys.readouterr().out + (project / "r.xml").read_text(encoding="utf-8")
+    assert "open_link 'myapp://a?***#***'" in shown.replace("&apos;", "'")
+    assert "s3cret" not in shown

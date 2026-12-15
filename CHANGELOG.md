@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix (#31): `pinch` touches land where asked. The virtual touchscreen was sized from the app area but Android maps it onto the whole display, so y was stretched. It now uses the display size (including a `wm size` override) and converts screen coordinates for rotated displays.
+- Fix (#31): the query and fragment of an `open_link` URI are shown as `***` in step labels, failure causes, recovery context and reports. The full URI is still opened.
 - New flow/`act` step `open_link: <uri>` (or `{uri, package?}`) opens a deeplink and fails when nothing handles it (#21).
 - UI diffs label the change `screen: new screen` or `screen: update`, by how much of the previous content survived; unchanged bars at the top and bottom are ignored. A scroll that replaces nearly everything can read as a new screen (#22).
 - New flow/`act` step `assert_log: <regex>` (or `{pattern, tag?, package?, timeout_s?}`) waits for a logcat line logged since the run started, without clearing the buffer. Results show the pattern and match count, never the line (#23).

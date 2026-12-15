@@ -26,6 +26,33 @@ def get_viewport() -> dict:
         return {"x": 0, "y": 0, "w": 1080, "h": 1920}
 
 
+def get_display() -> dict | None:
+    """The whole display in the current orientation, as screenshots show it:
+    ``{w, h, rotation}`` (rotation in degrees from the natural orientation).
+
+    Unlike ``get_viewport`` (the app area, without system bars) this is what raw
+    touch coordinates map onto. A ``wm size`` override is included. None when the
+    device reports no size.
+    """
+    try:
+        raw = get_device().shell("dumpsys window displays", timeout=config.SHELL_TIMEOUT_DUMPSYS)
+        size = re.search(r"\binit=\d+x\d+.*?\bcur=(\d+)x(\d+)", raw)
+        if size:  # `cur` is already rotated; the first display is the default one
+            rot = re.search(r"mDisplayRotation=ROTATION_(\d+)", raw[size.end():])
+            return {"w": int(size[1]), "h": int(size[2]),
+                    "rotation": int(rot[1]) if rot else 0}
+    except Exception:
+        pass
+    try:
+        raw = get_device().shell("wm size", timeout=config.SHELL_TIMEOUT_FAST)
+        sizes = re.findall(r"size:\s*(\d+)x(\d+)", raw)  # an override comes last
+        if sizes:
+            return {"w": int(sizes[-1][0]), "h": int(sizes[-1][1]), "rotation": 0}
+    except Exception:
+        pass
+    return None
+
+
 def get_top_window_z() -> int | None:
     """Return the z-position of the top (active) window in the stack.
 
