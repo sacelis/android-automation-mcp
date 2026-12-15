@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.3 (2026-12-15)
+
+- Fix: the view-tree collapse no longer deletes a full-size clickable container together with its children (map markers inside a map view were invisible to `search_elements`, `wait_for_element`, UI diffs and flow assertions). A same-bounds clickable child is dropped as an overlay only when it has no children and no text, content-desc or resource-id.
+
 ## 2.2.2 (2026-12-15)
 
 - Fix (#12): a failed step leaves the screen as it found it. When a `tap` (or `tap_any`, `set_text`, `long_press`) label is not found, its scroll fallback now scrolls back by the swipes that moved the list, so a corrected step on resume meets the list where the failed one started. Passing flows and a fallback that finds its target are unchanged.
