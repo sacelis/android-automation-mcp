@@ -199,7 +199,7 @@ DEVICE_LEASE_TTL: 300
 ## Documentation
 
 - [docs/TOOLS.md](docs/TOOLS.md): every tool, profiles, payload budget, error codes.
-- [docs/FLOWS.md](docs/FLOWS.md): writing, validating and running flows.
+- [docs/FLOWS.md](docs/FLOWS.md): writing, validating and running flows, and running towards a goal with `goal` and `hint` on steps ([section 9a](docs/FLOWS.md#9a-running-towards-a-goal)).
 - [docs/FLOW_REFERENCE.md](docs/FLOW_REFERENCE.md): step vocabulary, label matching, results, recovery.
 - [docs/DEVICES.md](docs/DEVICES.md): device selection, several sessions, leases, pinned servers.
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md): common problems.

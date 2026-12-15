@@ -330,6 +330,29 @@ run_flow_with_recovery {path_or_name: checkout_pay, inputs: {...},
   -> status passed_after_recovery  (recovery_actions and skipped_steps list what happened)
 ```
 
+## 9a. Running towards a goal
+
+Give the agent the goal in plain language, for example "Turn Wi-Fi off in
+Settings and leave it off". Add `goal` and `hint` to a step to help the agent
+when that step fails: `goal` says what the step is for, and `hint` gives a
+tip about the screen. They sit beside the action, as `name` does.
+
+Example, the `turn Wi-Fi off` step of `examples/flows/settings_wifi_toggle.yaml`
+with both keys added (the shipped file does not have them):
+
+```yaml
+  - tap:
+      label: 'regex:^Wi.Fi$'
+    name: turn Wi-Fi off
+    goal: "Wi-Fi is off: the Internet page no longer shows Add network"
+    hint: "Labels are for API 34, English. Compare with similar_labels before patching."
+```
+
+Run it with `run_flow_with_recovery` and `{"path_or_name": "examples/flows/settings_wifi_toggle.yaml", "inputs": {"restore": false}}`.
+If the Wi-Fi label does not match, the first call returns `needs_recovery`
+with `goal` and `hint` in `recovery_context`. The agent then resends the call
+with a `recovery_action` or `test_patch` (section 9).
+
 ## 10. Devices and leases
 
 - **Choosing a device.** Pass `serial` on the tool call (tool schemas expose it,
