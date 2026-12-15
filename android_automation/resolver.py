@@ -40,10 +40,105 @@ class ResolvedElement:
     # One-line report, set only when several label matches were narrowed to the
     # single clickable one (see _resolve_once). Empty otherwise.
     tiebreak: str = ""
+    # True when an `index` was requested but the label has fewer matches on
+    # screen. `matches` then holds the count, so callers can stop searching.
+    out_of_range: bool = False
+
+
+class InvalidIndex(ValueError):
+    """An `index` value that is not 'first', 'last' or a non-zero whole number."""
 
 
 _SPEC_PREFIXES = ("exact:", "contains:", "regex:")
 _EDITABLE_CLASS_HINTS = ("EditText", "AutoCompleteTextView", "SearchAutoComplete")
+AMBIGUITY_LIST_CAP = 8
+
+
+def normalize_index(value) -> Optional[int]:
+    """Validate an `index` and return it as a non-zero int, or None when absent.
+
+    Accepts 'first' (1), 'last' (-1), a non-zero integer (1-based, negative
+    counts from the end) and a string holding such an integer, so templated
+    values like "${n}" work. Booleans, floats, 0 and other strings are errors.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        n = None
+    elif isinstance(value, int):
+        n = value
+    elif isinstance(value, str):
+        s = value.strip()
+        if s == "first":
+            return 1
+        if s == "last":
+            return -1
+        n = int(s) if re.fullmatch(r"[+-]?\d+", s) else None
+    else:
+        n = None
+    if n is None or n == 0:
+        raise InvalidIndex(
+            f"invalid index {value!r}: use 'first', 'last' or a non-zero whole number "
+            "(1 = first, 2 = second, -1 = last, -2 = second to last)")
+    return n
+
+
+def reading_order(pairs: list) -> list:
+    """The (rect, item) pairs in reading order: top to bottom, then left to right.
+
+    An element whose vertical centre lies within the vertical span of the current
+    row's first element belongs to that row. Pairs without a rect are dropped.
+    """
+    ordered = sorted((p for p in pairs if p[0] is not None), key=lambda p: (p[0][1], p[0][0]))
+    rows: list[list] = []
+    row_top = row_bottom = 0
+    for rect, item in ordered:
+        cy = (rect[1] + rect[3]) / 2
+        if rows and row_top <= cy <= row_bottom:
+            rows[-1].append((rect, item))
+        else:
+            rows.append([(rect, item)])
+            row_top, row_bottom = rect[1], rect[3]
+    out: list = []
+    for row in rows:
+        row.sort(key=lambda p: (p[0][0], p[0][1]))
+        out.extend(row)
+    return out
+
+
+def _pick(ordered: list, index: int):
+    """The 1-based (or negative, from the end) entry of an ordered list, or None."""
+    n = len(ordered)
+    pos = index - 1 if index > 0 else n + index
+    return ordered[pos] if 0 <= pos < n else None
+
+
+def _out_of_range(label: str, index: int, matches: int,
+                  entries: Optional[list] = None) -> ResolvedElement:
+    return ResolvedElement(
+        found=False, label=label, matches=matches, out_of_range=True,
+        all_matches=entries or [],
+        reason=f"index_out_of_range: index {index} requested but only {matches} match(es) on screen")
+
+
+def _match_entries(label: str, pairs: list) -> list[dict]:
+    """all_matches entries for (rect, item) pairs already in reading order."""
+    entries = []
+    for i, (r, _) in enumerate(pairs, 1):
+        entries.append({"index": i, "label": label,
+                        "bounds": f"[{r[0]},{r[1]}][{r[2]},{r[3]}]",
+                        "x": (r[0] + r[2]) // 2, "y": (r[1] + r[3]) // 2})
+    return entries
+
+
+def ambiguity_hint(r: ResolvedElement) -> str:
+    """Short text for an ambiguous result: how to pick one, and the matches."""
+    entries = r.all_matches[:AMBIGUITY_LIST_CAP]
+    listed = "; ".join(f"{m['index']} at ({m['x']},{m['y']})" for m in entries)
+    more = len(r.all_matches) - len(entries)
+    more_txt = f"; +{more} more" if more > 0 else ""
+    return (f"pass index ('first', 'last', or 1..{len(r.all_matches)}; top to bottom, "
+            f"then left to right) to pick one. Matches: {listed}{more_txt}")
 
 
 def parse_label_spec(label: str) -> tuple[str, str]:
@@ -124,7 +219,8 @@ def _candidate_score(node: ET.Element, query: str, kind: str,
 
 
 def _resolve_once(query: str, kind: str, xml_str: str | None,
-                  strict: bool = False, editable_only: bool = False) -> ResolvedElement:
+                  strict: bool = False, editable_only: bool = False,
+                  index: Optional[int] = None) -> ResolvedElement:
     if xml_str is None:
         try:
             xml_str = get_view_xml()
@@ -189,10 +285,23 @@ def _resolve_once(query: str, kind: str, xml_str: str | None,
     # title and its button both contain the same label → the button wins).
     clickable_targets = [t for t in targets if t[1].get("clickable", "") == "true"]
     chosen_set = clickable_targets or targets
-    rect, node = chosen_set[0]
+    # The candidate set `index` counts, in reading order (top to bottom, then left
+    # to right). all_matches, matches and ambiguous all describe this set.
+    ordered = reading_order(chosen_set)
+    entries = _match_entries(query, ordered)
+
+    if index is None:
+        rect, node = chosen_set[0]
+        ambiguous = len(chosen_set) > 1
+    else:
+        picked = _pick(ordered, index)
+        if picked is None:
+            return _out_of_range(query, index, len(chosen_set), entries)
+        rect, node = picked
+        ambiguous = False
 
     tiebreak = ""
-    if len(targets) > 1 and len(clickable_targets) == 1:
+    if index is None and len(targets) > 1 and len(clickable_targets) == 1:
         tiebreak = (f"label '{query}' matched {len(targets)} elements; chose the only "
                     f"clickable one (bounds [{rect[0]},{rect[1]}][{rect[2]},{rect[3]}])")
 
@@ -207,26 +316,26 @@ def _resolve_once(query: str, kind: str, xml_str: str | None,
         x=(rect[0] + rect[2]) // 2,
         y=(rect[1] + rect[3]) // 2,
         clickable=node.get("clickable", "") == "true",
-        matches=len(targets),
-        ambiguous=len(chosen_set) > 1,
-        all_matches=[
-            {"label": query, "bounds": f"[{r[0]},{r[1]}][{r[2]},{r[3]}]",
-             "x": (r[0] + r[2]) // 2, "y": (r[1] + r[3]) // 2}
-            for r, _ in targets
-        ],
+        matches=len(chosen_set),
+        ambiguous=ambiguous,
+        all_matches=entries,
     )
 
 
 def resolve(query: str, kind: str = "auto", xml_str: str | None = None,
-            strict: bool = False) -> ResolvedElement:
+            strict: bool = False, index=None) -> ResolvedElement:
     """Resolve a label to its best tappable element.
 
     strict=False keeps the legacy tolerant matching (case-insensitive substring
     fallback) for the interactive tools. strict=True is the flow-engine mode:
     exact text/content-desc unless the label carries an explicit contains:/regex:
     prefix (see parse_label_spec).
+
+    index picks one of several matches (see normalize_index); None keeps the
+    default behaviour, where several matches are reported as ambiguous.
     """
-    return _resolve_once(query, kind, xml_str, strict=strict)
+    return _resolve_once(query, kind, xml_str, strict=strict,
+                         index=normalize_index(index))
 
 
 def _field_result(label: str, node: ET.Element,
@@ -326,7 +435,8 @@ def _contained_field(label_node: ET.Element, root: ET.Element,
     return []
 
 
-def _resolve_text_field_strict(label: str, xml_str: str | None) -> ResolvedElement:
+def _resolve_text_field_strict(label: str, xml_str: str | None,
+                               index: Optional[int] = None) -> ResolvedElement:
     # 0) containment (highest priority): the matching label/placeholder node is
     #    rendered inside an editable field (Compose outlined fields).
     if xml_str is None:
@@ -353,17 +463,30 @@ def _resolve_text_field_strict(label: str, xml_str: str | None) -> ResolvedEleme
         for f in _contained_field(ln, croot, parents):
             if f not in fields:
                 fields.append(f)
-    if len(fields) > 1:
-        return ResolvedElement(found=False, label=label, matches=len(fields),
-                               ambiguous=True,
-                               reason=f"ambiguous_label ({len(fields)} fields contain a matching label)")
     if fields:
-        frect = _safe_rect(fields[0])
-        if frect is not None:
-            return _field_result(label, fields[0], frect)
+        if index is None:
+            if len(fields) > 1:
+                pairs = [(_safe_rect(f), f) for f in fields]
+                return ResolvedElement(
+                    found=False, label=label, matches=len(fields), ambiguous=True,
+                    all_matches=_match_entries(label, reading_order(pairs)),
+                    reason=f"ambiguous_label ({len(fields)} fields contain a matching label)")
+            frect = _safe_rect(fields[0])
+            if frect is not None:
+                return _field_result(label, fields[0], frect)
+        else:
+            pairs = [(_safe_rect(f), f) for f in fields]
+            ordered = reading_order(pairs)
+            picked = _pick(ordered, index)
+            if picked is None:
+                return _out_of_range(label, index, len(fields),
+                                     _match_entries(label, ordered))
+            return _field_result(label, picked[1], picked[0])
     # 1) an editable field whose own text/hint/content-desc matches.
-    r = _resolve_once(label, "auto", xml_str, strict=True, editable_only=True)
-    if r.found or r.unreadable or r.reason.startswith("invalid_regex"):
+    r = _resolve_once(label, "auto", xml_str, strict=True, editable_only=True,
+                      index=index)
+    if (r.found or r.unreadable or r.out_of_range or r.ambiguous
+            or r.reason.startswith("invalid_regex")):
         return r
     # 2) a non-editable label node, then the nearest editable field below it.
     if xml_str is None:
@@ -384,11 +507,21 @@ def _resolve_text_field_strict(label: str, xml_str: str | None) -> ResolvedEleme
               and _candidate_score(n, label, "auto", True) is not None]
     if not labels:
         return r
-    if len(labels) > 1:
-        return ResolvedElement(found=False, label=label, matches=len(labels),
-                               ambiguous=True,
-                               reason=f"ambiguous_label ({len(labels)} labels match)")
-    label_node = labels[0]
+    if index is None:
+        if len(labels) > 1:
+            pairs = [(_safe_rect(n), n) for n in labels]
+            return ResolvedElement(
+                found=False, label=label, matches=len(labels), ambiguous=True,
+                all_matches=_match_entries(label, reading_order(pairs)),
+                reason=f"ambiguous_label ({len(labels)} labels match)")
+        label_node = labels[0]
+    else:
+        ordered = reading_order([(_safe_rect(n), n) for n in labels])
+        picked = _pick(ordered, index)
+        if picked is None:
+            return _out_of_range(label, index, len(labels),
+                                 _match_entries(label, ordered))
+        label_node = picked[1]
     try:
         rect = parse_bounds_rect(label_node.get("bounds", ""))
     except ValueError:
@@ -457,7 +590,7 @@ def _resolve_text_field_strict(label: str, xml_str: str | None) -> ResolvedEleme
 
 
 def resolve_text_field(label: str, xml_str: str | None = None,
-                       strict: bool = False) -> ResolvedElement:
+                       strict: bool = False, index=None) -> ResolvedElement:
     """Resolve an EditText field by its own text/placeholder, or by a nearby
     label above it.
 
@@ -466,11 +599,15 @@ def resolve_text_field(label: str, xml_str: str | None = None,
 
     strict=True (flows): exact/explicit matching per parse_label_spec and the
     target must be an editable field (a same-text heading is never typed into).
+
+    index picks one of several matches at whichever stage finds candidates; it
+    never falls through to another stage when it is out of range.
     """
+    index = normalize_index(index)
     if strict:
-        return _resolve_text_field_strict(label, xml_str)
-    r = resolve(label, "auto", xml_str)
-    if r.found:
+        return _resolve_text_field_strict(label, xml_str, index)
+    r = resolve(label, "auto", xml_str, index=index)
+    if r.found or r.out_of_range:
         return r
     # No direct hit: look for a TextView label, then the EditText below it.
     xml = xml_str or get_view_xml()
@@ -479,13 +616,25 @@ def resolve_text_field(label: str, xml_str: str | None = None,
     except Exception:
         return r
     label_node = None
-    for node in root.iter():
-        if node.tag != "node":
-            continue
-        t = (node.get("text") or "").strip()
-        if t and label.lower() in t.lower():
-            label_node = node
-            break
+    if index is None:
+        for node in root.iter():
+            if node.tag != "node":
+                continue
+            t = (node.get("text") or "").strip()
+            if t and label.lower() in t.lower():
+                label_node = node
+                break
+    else:
+        matching = [(_safe_rect(n), n) for n in root.iter()
+                    if n.tag == "node" and (n.get("text") or "").strip()
+                    and label.lower() in (n.get("text") or "").strip().lower()]
+        if matching:
+            ordered = reading_order(matching)
+            picked = _pick(ordered, index)
+            if picked is None:
+                return _out_of_range(label, index, len(ordered),
+                                     _match_entries(label, ordered))
+            label_node = picked[1]
     if label_node is None:
         return r
     rect = parse_bounds_rect(label_node.get("bounds", ""))

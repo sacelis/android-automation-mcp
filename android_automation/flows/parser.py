@@ -6,6 +6,7 @@ import re
 
 from .inputs import parse_input_specs
 from .models import FlowDef, is_suite
+from ..resolver import InvalidIndex, normalize_index
 
 # Keys that make a screen condition (the same syntax as wait_until / assert).
 CONDITION_KEYS = frozenset({"element", "not_element", "screen_has", "var", "equals", "gone"})
@@ -108,6 +109,24 @@ def _validate_screen_key(cond, key: str, src: str, allow_timeout: bool) -> list[
     return errors
 
 
+# Actions that take an `index` to choose one of several label matches.
+_INDEX_ACTIONS = frozenset({"tap", "long_press", "set_text", "scroll_to", "tap_any"})
+
+
+def _check_index(value, where: str) -> list[str]:
+    """An `index` must be 'first', 'last' or a non-zero whole number.
+
+    A templated value (`${var}`, the only template syntax) is checked when the step runs.
+    """
+    if isinstance(value, str) and "${" in value:
+        return []
+    try:
+        normalize_index(value)
+    except InvalidIndex as exc:
+        return [f"{where}: {exc}"]
+    return []
+
+
 def _validate_step(step, where: str) -> list[str]:
     errors: list[str] = []
     if not isinstance(step, dict):
@@ -142,6 +161,13 @@ def _validate_step(step, where: str) -> list[str]:
             f"{sid} ({action}): '{key}' is a step-level key and has no effect inside "
             f"'{action}'; place it beside '{action}:' at the step level "
             f"(`- {action}: {{...}}` then `{key}: ...` indented the same as `{action}:`)")
+
+    if action in _INDEX_ACTIONS and "index" in cfg:
+        errors += _check_index(cfg["index"], where)
+        if action in ("tap", "long_press") and "label" not in cfg:
+            errors.append(f"{where}: index needs a label")
+    if action == "capture" and isinstance(cfg.get("from"), dict) and "index" in cfg["from"]:
+        errors += _check_index(cfg["from"]["index"], where)
 
     if action == "tap":
         if "label" not in cfg and not ("x" in cfg and "y" in cfg):
@@ -258,6 +284,8 @@ def _validate_step(step, where: str) -> list[str]:
                     errors.append(f"{where}.fallbacks[{j}]: press_key needs 'key'")
                 if fb_type == "wait" and "seconds" not in fb:
                     errors.append(f"{where}.fallbacks[{j}]: wait needs 'seconds'")
+                if fb_type in ("scroll_to", "tap_any") and "index" in fb:
+                    errors += _check_index(fb["index"], f"{where}.fallbacks[{j}]")
 
     return errors
 

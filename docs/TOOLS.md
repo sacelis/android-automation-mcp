@@ -65,6 +65,13 @@ device. It does not interpret images.
 | `input_pin` | Tap a numeric PIN on a 3x4 numpad. |
 | `act` | Run an inline step list in one call; one line per step plus the screen afterwards. Takes the flow steps, including `open_link` (deeplinks) and `assert_log`. See [FLOWS.md](FLOWS.md). |
 
+`tap_text`, `tap_any`, `set_text` and `scroll_to_text` take an optional `index` to
+choose one of several matches: `"first"`, `"last"`, or a 1-based number (`-1` is the
+last, `-2` the second to last). Order is top to bottom, then left to right, and the
+index counts the same matches that make a label ambiguous. Out of range fails and
+reports the count; it never picks another element. Without `index`, an ambiguous
+label still fails. See [FLOW_REFERENCE.md](FLOW_REFERENCE.md#choosing-one-of-several-matches-index).
+
 ### Apps and device state
 
 | Tool | What it does |

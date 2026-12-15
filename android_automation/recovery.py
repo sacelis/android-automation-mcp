@@ -75,6 +75,9 @@ class RecoveryContext:
     # (exact / contains: / regex:) and an unreadable screen is a failure.
     # Interactive tools leave this False (lenient).
     strict: bool = False
+    # Short how-to-fix note, set when the failure was an ambiguous match
+    # (tells the AI to pass `index`). Serialized only when non-empty.
+    hint: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -92,6 +95,7 @@ class RecoveryContext:
             "remaining_steps": self.remaining_steps,
             "prior_attempts": self.prior_attempts,
             **({"similar_labels": self.similar_labels} if self.similar_labels else {}),
+            **({"hint": self.hint} if self.hint else {}),
         }
 
 
@@ -122,16 +126,19 @@ def _fallback_scroll_to(label: str, ctx: RecoveryContext, **kw) -> None:
     direction = kw.get("direction", "down")
     max_scrolls = kw.get("max_scrolls", 8)
     should_tap = kw.get("tap", False)
+    index = res.normalize_index(kw.get("index"))  # InvalidIndex -> fallback failed
 
     strict = ctx.strict
     try:
         xml = res.get_view_xml()
     except Exception:
         xml = None  # resolve reads again and reports an unreadable screen
-    r = res.resolve(label, strict=strict, xml_str=xml)
+    r = res.resolve(label, strict=strict, xml_str=xml, index=index)
     _raise_if_unreadable(r, strict)
     if r.found:
         return  # already visible
+    if getattr(r, "out_of_range", False):
+        _raise_out_of_range(label, index, r)  # nothing moved yet: nothing to undo
 
     moved = 0  # swipes that changed the screen: what a restore has to undo
     try:
@@ -141,20 +148,31 @@ def _fallback_scroll_to(label: str, ctx: RecoveryContext, **kw) -> None:
             before, xml = xml, (post[0] if post else None)
             if xml is None or xml != before:
                 moved += 1  # unknown counts as moved: undo too much beats too little
-            r = res.resolve(label, strict=strict, xml_str=xml)
+            r = res.resolve(label, strict=strict, xml_str=xml, index=index)
             _raise_if_unreadable(r, strict)
             if r.found:
                 if should_tap:
                     from . import device as dev
                     dev.get_device().shell(f"input tap {r.x} {r.y}", timeout=5)
                 return
+            if getattr(r, "out_of_range", False):
+                break  # the label is on screen with too few matches: stop scrolling now
     except Exception:
         _restore_scroll(direction, moved)
         raise
 
     _restore_scroll(direction, moved)
+    if getattr(r, "out_of_range", False):
+        _raise_out_of_range(label, index, r)
     from .flows.actions import StepFailed
     raise StepFailed(f"scroll_to fallback: '{label}' not found after {max_scrolls} scrolls")
+
+
+def _raise_out_of_range(label: str, index: int | None, r) -> None:
+    from .flows.actions import StepFailed
+    raise StepFailed(
+        f"scroll_to fallback: '{label}' index {index} out of range "
+        f"({r.matches} match(es) on screen)")
 
 
 _OPPOSITE = {"down": "up", "up": "down", "left": "right", "right": "left"}
@@ -181,8 +199,10 @@ def _fallback_tap_any(labels: list, ctx: RecoveryContext, **kw) -> None:
     from . import resolver as res
     from . import device as dev
 
+    index = res.normalize_index(kw.get("index"))  # InvalidIndex -> fallback failed
     for label in labels:
-        r = res.resolve(label, strict=ctx.strict)
+        # A label with fewer matches than `index` is skipped, like an ambiguous one.
+        r = res.resolve(label, strict=ctx.strict, index=index)
         _raise_if_unreadable(r, ctx.strict)
         if r.found and not r.ambiguous:
             dev.get_device().shell(f"input tap {r.x} {r.y}", timeout=5)
@@ -258,15 +278,19 @@ def derive_fallbacks(action: str, cfg: dict | None) -> list[dict]:
     cfg = cfg if isinstance(cfg, dict) else {}
     label = str(cfg.get("label") or "").strip()
 
+    # An author's `index` picks which match to act on; the derived scroll must
+    # search for the same one, so it is carried over when the step has one.
+    index = {"index": cfg["index"]} if cfg.get("index") not in (None, "") else {}
+
     if action in ("tap", "long_press") and label:
-        return [{"type": "scroll_to", "label": label}]
+        return [{"type": "scroll_to", "label": label, **index}]
 
     if action == "tap_any":
         labels = [str(x) for x in (cfg.get("labels") or []) if str(x).strip()]
-        return [{"type": "scroll_to", "label": l} for l in labels[:3]]
+        return [{"type": "scroll_to", "label": l, **index} for l in labels[:3]]
 
     if action == "set_text" and label:
-        return [{"type": "scroll_to", "label": label}]
+        return [{"type": "scroll_to", "label": label, **index}]
 
     if action in ("assert", "wait_until", "scroll_to"):
         return [{"type": "wait", "seconds": 0.5}]
@@ -437,10 +461,13 @@ def build_recovery_context(
         pass
 
     similar: list[str] = []
+    hint = ""
     try:
         xml_str = vt.get_view_xml()
         ui_tree = _summarize_ui_tree(xml_str)
         similar = similar_labels(failed_label, xml_str)
+        if "ambiguous" in (error or "").lower():
+            hint = _ambiguous_hint(failed_label, xml_str)
     except Exception:
         pass
 
@@ -461,7 +488,23 @@ def build_recovery_context(
         current_activity=current_activity,
         screen_description=screen_description,
         similar_labels=similar,
+        hint=hint,
     )
+
+
+_AMBIGUOUS_HINT = "several elements match; add index ('first', 'last' or N)"
+
+
+def _ambiguous_hint(label: str, xml_str: str) -> str:
+    """The resolver's index hint (with match positions) when it still sees the ambiguity."""
+    from . import resolver as res
+    if not label or not xml_str:
+        return _AMBIGUOUS_HINT
+    try:
+        r = res.resolve(label, xml_str=xml_str)
+    except Exception:
+        return _AMBIGUOUS_HINT
+    return res.ambiguity_hint(r) if r.ambiguous else _AMBIGUOUS_HINT
 
 
 def similar_labels(label: str, xml_str: str, limit: int = 5) -> list[str]:
@@ -552,6 +595,15 @@ def _summarize_ui_tree(xml_str: str) -> str:
     return "\n".join(lines)
 
 
+def _recovery_index(p: dict) -> tuple[int | None, str]:
+    """(normalized index, error): the params' optional `index`, or why it is invalid."""
+    from . import resolver as res
+    try:
+        return res.normalize_index(p.get("index")), ""
+    except res.InvalidIndex as exc:
+        return None, str(exc)
+
+
 def apply_recovery_action(action: RecoveryAction, strict: bool = False) -> dict:
     """Execute a recovery action sent by the AI. Returns result dict."""
     from . import device as dev
@@ -559,12 +611,18 @@ def apply_recovery_action(action: RecoveryAction, strict: bool = False) -> dict:
     a = action.action
     p = action.params
 
+    index, index_error = _recovery_index(p)
+    if index_error:
+        return {"ok": False, "error": index_error}
+
     if a == "tap":
         from . import resolver as res
         label = p.get("label", "")
-        r = res.resolve(label, strict=strict)
+        r = res.resolve(label, strict=strict, index=index)
         if r.unreadable and strict:
             return {"ok": False, "error": f"screen could not be read: {r.reason}"}
+        if getattr(r, "out_of_range", False):
+            return {"ok": False, "error": f"'{label}' index {index} out of range ({r.matches} matches)"}
         if not r.found:
             return {"ok": False, "error": f"'{label}' not found"}
         if r.ambiguous:
@@ -577,23 +635,27 @@ def apply_recovery_action(action: RecoveryAction, strict: bool = False) -> dict:
         from . import analysis as analysis
         label = p.get("label", "")
         direction = p.get("direction", "down")
-        r = res.resolve(label, strict=strict)
-        if not r.found and not (strict and r.unreadable):
+        r = res.resolve(label, strict=strict, index=index)
+        if not r.found and not getattr(r, "out_of_range", False) and not (strict and r.unreadable):
             analysis.perform_scroll(direction=direction)
-            r = res.resolve(label, strict=strict)
+            r = res.resolve(label, strict=strict, index=index)
         if strict and r.unreadable:
             return {"ok": False, "error": f"screen could not be read: {r.reason}"}
         if r.found:
             return {"ok": True, "label": label, "found": True}
+        if getattr(r, "out_of_range", False):
+            return {"ok": False, "error": f"'{label}' index {index} out of range ({r.matches} matches)"}
         return {"ok": False, "error": f"'{label}' not found after scroll"}
 
     if a == "set_text":
         from . import resolver as res
         label = p.get("label", "")
         value = p.get("value", "")
-        r = res.resolve_text_field(label, strict=strict)
+        r = res.resolve_text_field(label, strict=strict, index=index)
         if strict and r.unreadable:
             return {"ok": False, "error": f"screen could not be read: {r.reason}"}
+        if getattr(r, "out_of_range", False):
+            return {"ok": False, "error": f"field '{label}' index {index} out of range ({r.matches} matches)"}
         if not r.found:
             return {"ok": False, "error": f"field '{label}' not found"}
         dev.get_device().shell(f"input tap {r.x} {r.y}", timeout=5)
@@ -611,7 +673,7 @@ def apply_recovery_action(action: RecoveryAction, strict: bool = False) -> dict:
         return {"ok": True, "key": p.get("key", "")}
 
     if a == "tap_any":
-        _fallback_tap_any(p.get("labels", []), RecoveryContext(strict=strict))
+        _fallback_tap_any(p.get("labels", []), RecoveryContext(strict=strict), index=index)
         return {"ok": True, "labels": p.get("labels", [])}
 
     if a == "swipe":

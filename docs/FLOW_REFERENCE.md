@@ -126,6 +126,35 @@ Redaction covers headers only if they are listed, and never URLs or bodies. Keep
 tokens out of query strings and do not use `Level.BODY` with real credentials:
 anything logged can be read with `adb logcat`.
 
+### Choosing one of several matches (index)
+
+When a label matches more than one element, `index` picks one instead of failing.
+Numbers are 1-based (`1` or `"first"` is the first, `-1` or `"last"` the last,
+`-2` the second to last). Other values (0, booleans, floats, other strings) are
+validation errors. A numeric string such as `"2"` is accepted, so `${var}` works.
+
+```yaml
+- tap: { label: "Add", index: "last" }
+- capture:
+    var: price
+    from: { label: "Price", index: 2 }
+```
+
+- Order is top to bottom, then left to right. Elements whose vertical centre falls
+  within the vertical span of the row's first element count as the same row.
+- The index counts the same candidates that make a label ambiguous: the clickable
+  matches when there are any, otherwise all matches.
+- Without `index`, an ambiguous label still fails, so a new duplicate is never
+  clicked silently. The ambiguity error suggests `index` and lists the matches.
+- Out of range fails the step and reports the number of matches. It never falls
+  back to another element.
+- Only matches on screen count. For `scroll_to` the first screen where the label
+  appears is used; if the index is out of range there, the step fails without
+  scrolling on.
+- `tap_any` takes `index` at the step level. It applies to each label: a label with
+  fewer matches is skipped and the next one is tried.
+- Presence conditions (`assert`, `wait_until`, `not_element`) do not take `index`.
+
 **Top-level keys** (beside `name`, `description`, `inputs`, `vars`, `steps`, `on_error`):
 
 | Key | Value | Notes |
