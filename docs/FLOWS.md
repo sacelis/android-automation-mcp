@@ -275,8 +275,9 @@ failure should pause for the AI instead of ending the run.
      - `remove_step`: `{op, step_index}`
      - `skip_step`: `{op, step_index}` (marks the step `optional`)
 
-     In a suite, an op can target a step inside a piece: `step_path: [piece, step]`
-     replaces `step_index` (for example `{op: update_step, step_path: [2, 6], fields: {...}}`).
+     In a suite, an op targets a step inside a piece with `step_path: [piece, step]`
+     alone. Do not send `step_index` with it (the call fails: `give step_path or
+     step_index, not both`). For example `{op: update_step, step_path: [2, 6], fields: {...}}`.
      See section 13.
 
      An unknown op or an invalid result fails this call with `failure.kind:

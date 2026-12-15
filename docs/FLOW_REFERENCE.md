@@ -181,7 +181,7 @@ Branch on the boolean `ok`; `status` says which kind of pass/fail:
 | `passed_with_failures` | true | Passed, but `optional: true` steps failed (`optional_failures` = count, `optional_failure_details` = list of `{index, action, label, cause, path}`) |
 | `failed` | false | A non-optional step failed |
 | `error` | false | The run could not complete: device unreachable (step timed out, or ADB already reports the device gone), nesting too deep |
-| `needs_recovery` | false | Only when recovery was requested (`recovery: true`, `resume_from`, or `run_flow_with_recovery`); plain `run_flow` never returns it |
+| `needs_recovery` | false | Only when recovery was requested (`recovery: true`, `resume_from`, `run_id`, or `run_flow_with_recovery`); plain `run_flow` never returns it |
 | `invalid_flow` | false | Failed validation before running |
 
 Whenever `ok` is false the top level has `error` (the cause) and a `failure`
@@ -207,6 +207,7 @@ the `run_id`; vars, patches and counters in a client-sent `recovery_context` are
 
 1. First call fails a step: `status: needs_recovery`, `recovery_context` (screen info,
    `run_id`, `failed_path`, `resume_scope`, informational `vars`) and `_recovery_guidance`.
+   The resumed result carries `resume_from`: the index the call resumed at.
 2. Call again with that `recovery_context` unchanged plus `recovery_action` and/or
    `test_patch`. The run resumes at the failed step with the vars and inputs from the
    server record (the original inputs need not be re-sent). Resuming without a valid
@@ -214,7 +215,7 @@ the `run_id`; vars, patches and counters in a client-sent `recovery_context` are
    from another flow, fails with `run_id '<id>' not found: the server restarted, the run
    expired (only the last 256 runs are kept), or it was started by another client/process…`
    (kind `recovery_run`).
-3. **Patches are run-only.** In a suite, `step_path: [piece, step]` edits a step inside a piece (FLOWS.md section 13). `test_patch` edits the in-memory flow (earlier patches are
+3. **Patches are run-only.** In a suite, `step_path: [piece, step]` alone (no `step_index`) edits a step inside a piece (FLOWS.md section 13). `test_patch` edits the in-memory flow (earlier patches are
    replayed from the record) and the patched flow is re-validated; recovery never writes
    the flow file. An invalid patch (an unknown op such as `set_assertion` — the error lists the supported
    ops — or a result that fails validation) fails the run (`failure.kind: "test_patch"`).
