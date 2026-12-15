@@ -1,14 +1,12 @@
 # android-automation MCP
 
-An [MCP](https://modelcontextprotocol.io) server that drives Android devices over
-ADB (USB, Wi-Fi, or emulator). It gives an AI agent a compact, token-efficient
-way to inspect the screen, find and tap elements, type text, read logcat, install
-APKs, query app databases, and run repeatable YAML automation flows.
+Drive Android devices from an AI agent without burning the context window.
 
-It is built for UI loops. Every interaction returns a small diff of what changed, so
-the agent does not re-read the whole view tree after each tap, and results are
-capped and compacted to protect the context window. It works with any MCP client
-that can launch a stdio server.
+An [MCP](https://modelcontextprotocol.io) server that drives Android devices over ADB (USB, Wi-Fi, or emulator), giving an agent tools to inspect the screen, tap, type, read logcat, install APKs, query app databases, and run repeatable YAML flows. Two things set it apart. Interaction tools return a compact diff of what changed instead of the whole view tree by default, and results are capped to protect the context window. Flows are small linked pieces (`use`, `starts_on`/`ends_on`, suites), and when a step fails the agent can apply a fix and resume from the failed step instead of restarting the run ([docs/FLOWS.md](docs/FLOWS.md)).
+
+## Demo
+
+Demo coming soon.
 
 ## Requirements
 
