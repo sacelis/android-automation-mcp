@@ -18,6 +18,7 @@ from .actions import (
     StepFailed, _tap_label, _tap_any, _set_text, _scroll_to,
     _wait_until, _capture, _assert, _screenshot, _press_key, _launch,
     _tap_xy, _long_press, _swipe, _pinch, _scroll, _scroll_to_end,
+    _open_link, _assert_log, _device_time,
 )
 
 DEFAULT_ARTIFACTS = Path.home() / ".android-automation" / "artifacts"
@@ -27,7 +28,7 @@ ACTION_SET = frozenset({
     "tap", "tap_any", "set_text", "scroll_to", "press_key", "launch",
     "long_press", "swipe", "pinch", "scroll", "scroll_to_end",
     "repeat", "if", "retry", "use", "assert", "wait_until",
-    "wait", "capture", "screenshot", "log",
+    "wait", "capture", "screenshot", "log", "open_link", "assert_log",
 })
 
 # Steps that can change the screen. After one of them the UI tree the flow last
@@ -35,7 +36,36 @@ ACTION_SET = frozenset({
 _SCREEN_CHANGING = frozenset({
     "tap", "tap_any", "set_text", "scroll_to", "press_key", "launch", "wait",
     "long_press", "swipe", "pinch", "scroll", "scroll_to_end",
+    "open_link", "assert_log",   # assert_log waits, so the screen may move on
 })
+
+
+def _uses_logs(steps: list, source_path: str, depth: int = 0) -> bool:
+    """True when ``assert_log`` can be reached, so the run needs a start time."""
+    if depth > MAX_FLOW_DEPTH:
+        return False
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        if "assert_log" in step:
+            return True
+        for key, fields in (("repeat", ("do",)), ("if", ("then", "else")), ("retry", ("do",))):
+            cfg = step.get(key)
+            if isinstance(cfg, dict) and any(
+                    _uses_logs(cfg.get(f) or [], source_path, depth + 1) for f in fields):
+                return True
+        if isinstance(step.get("use"), dict):
+            target = str(step["use"].get("flow", ""))
+            if "${" in target:
+                return True   # cannot tell which flow it will be
+            from .library import load_use_target
+            try:
+                sub = load_use_target(target, source_path)
+            except Exception:
+                continue      # the step itself will fail
+            if _uses_logs(sub.steps + sub.on_error, sub.source_path, depth + 1):
+                return True
+    return False
 
 
 def run_flow(
@@ -53,6 +83,7 @@ def run_flow(
     validated: bool = False,
     initial_tree: str | None = None,
     caller: str = "",
+    log_since: str | None = None,
 ) -> FlowResult:
     """Execute a parsed flow on the connected device.
 
@@ -79,6 +110,8 @@ def run_flow(
     - ``initial_tree``: the UI tree the calling flow last dumped (`use` passes
       it down, so a starts_on right after a condition costs no dump).
     - ``caller``: the calling `use` step, named in starts_on failure causes.
+    - ``log_since``: device time the outermost flow started (`use` passes it
+      down); taken here when needed by an ``assert_log``.
     """
     if _depth > MAX_FLOW_DEPTH:
         msg = f"flow nesting exceeded {MAX_FLOW_DEPTH}"
@@ -204,6 +237,10 @@ def run_flow(
     base.update(state.get("vars") or {})
     ctx = FlowContext(base, source_path=flow.source_path)
     ctx.last_tree = initial_tree
+    ctx.log_since = state.get("log_since") or log_since
+    if (ctx.log_since is None and prefailure is None
+            and _uses_logs(flow.steps + flow.on_error, flow.source_path)):
+        ctx.log_since = _device_time()
 
     run_dir = Path(artifacts_dir) if artifacts_dir else (
         DEFAULT_ARTIFACTS / f"{flow.name}_{int(time.time())}"
@@ -356,7 +393,8 @@ def run_flow(
             "vars": json.loads(json.dumps(ctx.vars, default=str)),
             "patches": all_patches, "patched_steps": patched_steps,
             "recovery_actions": recovery_actions, "skipped_steps": skipped_steps,
-            "self_healed_steps": healed_steps, "rerun_blocks": rerun_blocks})
+            "self_healed_steps": healed_steps, "rerun_blocks": rerun_blocks,
+            "log_since": ctx.log_since})
         if suite:
             if sx is None:
                 suite_prior = {"outcomes": [], "pieces": []}   # failed before any piece ran
@@ -626,7 +664,8 @@ def _collect_healed(outcomes: list, prefix: str = "",
 
 
 def _target(action: str, cfg: dict) -> str:
-    for key in ("label", "element", "not_element", "screen_has", "key", "var", "flow", "package"):
+    for key in ("label", "element", "not_element", "screen_has", "key", "var", "flow",
+                "uri", "pattern", "package"):
         v = cfg.get(key)
         if v:
             return str(v)
@@ -694,6 +733,8 @@ def _step_budget(action: str, cfg) -> float:
             extra = float(cfg.get("seconds", 0))
         elif action == "wait_until":
             extra = float(cfg.get("timeout_s", 15))
+        elif action == "assert_log":
+            extra = float(cfg.get("timeout_s", 10))
     except (TypeError, ValueError, AttributeError):
         extra = 0.0
     return float(config.FLOW_STEP_TIMEOUT_S) + extra
@@ -822,7 +863,7 @@ def _describe_step(step: dict) -> str:
     """One-line description of a pending step, for the recovery context."""
     action, cfg = _step_config(step)
     bits = []
-    for key in ("label", "key", "values", "labels", "flow", "package"):
+    for key in ("label", "key", "values", "labels", "flow", "uri", "pattern", "package"):
         value = cfg.get(key)
         if value:
             bits.append(f"{key}={value}")
@@ -940,6 +981,14 @@ def _dispatch(action: str, cfg: dict, ctx: FlowContext, run_dir: Path,
         d = _launch(cfg["package"], stop_first=bool(cfg.get("stop_first", False)),
                     clear_data=bool(cfg.get("clear_data", False)))
         return f"launched {d['package']} ({d['status']})", {}, []
+
+    if action == "open_link":
+        d = _open_link(cfg["uri"], cfg.get("package"))
+        return f"opened link ({d['activity']})", {}, []
+
+    if action == "assert_log":
+        d = _assert_log(cfg, ctx.log_since)
+        return f"assert_log ok — {d['matches']} line(s) matched /{d['pattern']}/", {}, []
 
     if action == "wait":
         time.sleep(float(cfg["seconds"]))
@@ -1093,14 +1142,15 @@ def _call_piece(cfg: dict, ctx: FlowContext, run_dir: Path, depth: int, *,
         sub_result = run_flow(sub_flow, artifacts_dir=run_dir, _depth=depth + 1,
                               resume_from=resume["step_index"], run_id=resume["run_id"],
                               recovery_action=resume.get("action"), recovery=True,
-                              initial_tree=ctx.last_tree, caller=ctx.step_label)
+                              initial_tree=ctx.last_tree, caller=ctx.step_label,
+                              log_since=ctx.log_since)
         return target, sub_flow, sub_result
     sub_inputs = {k: ctx.render(v, f"use.with.{k}") if isinstance(v, str) else v
                   for k, v in (cfg.get("with") or {}).items()}
     sub_result = run_flow(sub_flow, inputs=sub_inputs,
                           artifacts_dir=run_dir, _depth=depth + 1,
                           initial_tree=ctx.last_tree, caller=ctx.step_label,
-                          recovery=recovery)
+                          recovery=recovery, log_since=ctx.log_since)
     return target, sub_flow, sub_result
 
 

@@ -12,7 +12,8 @@ device (see [DEVICES.md](DEVICES.md)).
 2. Act with `tap_text`, `tap`, `set_text`, `scroll`, `press_key`, or several steps
    at once with `act`.
 3. Read the UI diff the action returned. Every interaction tool appends a compact
-   diff (added, removed and modified nodes, dialog and activity transitions)
+   diff (added, removed and modified nodes, dialog and activity transitions, and
+   whether it is a `new screen` or an `update`)
    by default, so a follow-up tree read is rarely needed. Pass `diff: false` to get
    only a one-line result.
 
@@ -62,7 +63,7 @@ device. It does not interpret images.
 | `set_text` | Clear the field, type, dismiss the keyboard. `label=` focuses that field first. ASCII only. |
 | `press_key` | A key by name (`BACK`, `HOME`, `ENTER`, `DELETE`, `TAB`, `SPACE`, `DPAD_*`, `VOLUME_*`, `POWER`, `MENU`) or by numeric keycode. |
 | `input_pin` | Tap a numeric PIN on a 3x4 numpad. |
-| `act` | Run an inline step list in one call; one line per step plus the screen afterwards. See [FLOWS.md](FLOWS.md). |
+| `act` | Run an inline step list in one call; one line per step plus the screen afterwards. Takes the flow steps, including `open_link` (deeplinks) and `assert_log`. See [FLOWS.md](FLOWS.md). |
 
 ### Apps and device state
 

@@ -2290,6 +2290,12 @@ def handle_act(args: dict) -> list:
             if float(cfg.get("timeout_s", 15)) > step_timeout:
                 cfg["timeout_s"] = step_timeout
             step["wait_until"] = cfg
+        if "assert_log" in step:
+            cfg = step["assert_log"]
+            cfg = dict(cfg) if isinstance(cfg, dict) else {"pattern": cfg}
+            if float(cfg.get("timeout_s", 10)) > step_timeout:
+                cfg["timeout_s"] = step_timeout
+            step["assert_log"] = cfg
         if not stop_on_failure:
             step["optional"] = True
         steps.append(step)

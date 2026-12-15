@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- New flow/`act` step `open_link: <uri>` (or `{uri, package?}`) opens a deeplink and fails when nothing handles it (#21).
+- UI diffs label the change `screen: new screen` or `screen: update`, by how much of the previous content survived; unchanged bars at the top and bottom are ignored. A scroll that replaces nearly everything can read as a new screen (#22).
+- New flow/`act` step `assert_log: <regex>` (or `{pattern, tag?, package?, timeout_s?}`) waits for a logcat line logged since the run started, without clearing the buffer. Results show the pattern and match count, never the line (#23).
+
 ## 2.3.1 (2026-12-15)
 
 - Fix: `pinch` now works. It wrote raw `sendevent` events to a touchscreen evdev node, which never reaches Android's input pipeline (nothing zoomed on any node). It now registers a virtual multi-touch touchscreen with the `uinput` command (no root; axes are screen pixels), injects two slots over interpolated frames, and the device disappears when `uinput` exits; the device name is unique per run and the temp script is always removed. Verified on the API 34 emulator in Google Maps: `out` zooms in, `in` zooms out. Fails with `StepFailed` when `uinput` is missing or errors. The `su` retry and the experimental label are gone; the step config is unchanged.

@@ -27,6 +27,8 @@ class FlowContext:
         self.last_tree: str | None = None
         # Label of the step being run ("step 2 (use:login)"), named as a caller.
         self.step_label: str = ""
+        # Device time the run started (`assert_log` reads lines from there on).
+        self.log_since: str | None = None
 
     def __getitem__(self, name: str) -> str:
         return self.vars.get(name, "")

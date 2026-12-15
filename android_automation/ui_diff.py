@@ -14,6 +14,7 @@ checked-flip reads as "modified" instead of remove+add.
 from __future__ import annotations
 
 import os
+import re
 import time
 import xml.etree.ElementTree as ET
 from collections import Counter
@@ -25,6 +26,10 @@ from .models import UiNode
 
 _STATE_FLAGS = ("checked", "enabled", "focused", "selected", "naf")
 _MAX_LIST = 10
+# Top/bottom share of the screen where system bars, app bars and nav bars live.
+_EDGE = 0.14
+# Under this surviving share of the previous content, it is a new screen.
+_NEW_SCREEN_BELOW = 0.4
 
 
 def _flatten(node: UiNode) -> list[UiNode]:
@@ -52,7 +57,7 @@ def _label(n: UiNode) -> str:
 
 
 def _bounds_y(n: UiNode) -> int:
-    m = __import__("re").match(r"\[\d+,(\d+)\]\[\d+,\d+\]", n.bounds or "")
+    m = re.match(r"\[\d+,(\d+)\]\[\d+,\d+\]", n.bounds or "")
     return int(m.group(1)) if m else 0
 
 
@@ -167,6 +172,51 @@ def diff(before: dict, after: dict) -> dict:
     return changes
 
 
+def _rect(n: UiNode) -> tuple:
+    m = re.match(r"\[-?\d+,(-?\d+)\]\[-?\d+,(-?\d+)\]", n.bounds or "")
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+def _content(n: UiNode):
+    return _base_key(n) + (n.text,)
+
+
+def screen_change(before: dict, after: dict) -> str:
+    """"new screen" or "update", by how much of the previous content survived.
+
+    Only nodes that show or name something count (bare containers always
+    "survive"). Unchanged nodes in the top and bottom edges are persistent
+    chrome (system bars, app bar, bottom navigation) and are left out, so a
+    navigation inside one Activity is not hidden by them.
+    """
+    if before["activity"] != after["activity"]:
+        return "new screen"
+
+    def named(snap):
+        return [n for n in snap["nodes"]
+                if n.text or n.content_desc or n.hint or n.resource_id]
+
+    old, new = named(before), named(after)
+    height = max((_rect(n)[1] for n in before["nodes"]), default=0)
+
+    def at_edge(n):
+        top, bottom = _rect(n)
+        return bottom <= height * _EDGE or top >= height * (1 - _EDGE)
+
+    chrome = (Counter((_content(n), n.bounds) for n in old if at_edge(n))
+              & Counter((_content(n), n.bounds) for n in new if at_edge(n)))
+    body = Counter(_content(n) for n in old)
+    body.subtract(key for key, _ in chrome.elements())
+    rest = Counter(_content(n) for n in new)
+    rest.subtract(key for key, _ in chrome.elements())
+    total = sum((+body).values())
+    survived = sum((+body & +rest).values())
+    # One changed value is never a new screen, however little else there is.
+    if total - survived >= 2 and survived < total * _NEW_SCREEN_BELOW:
+        return "new screen"
+    return "update"
+
+
 def _fmt_diffs(diffs: dict) -> str:
     parts = []
     if "text" in diffs:
@@ -196,6 +246,9 @@ def render(before: dict, after: dict) -> str:
     lines.append(_screen_summary(after))
     lines.append("")
 
+    changed = c["added"] or c["removed"] or c["modified"] or "activity" in c
+    if changed and "dialog" not in c:   # the dialog line already says what happened
+        lines.append(f"- **screen**: {screen_change(before, after)}")
     if "dialog" in c:
         lines.append(f"- **dialog {c['dialog']}**")
     if "activity" in c:

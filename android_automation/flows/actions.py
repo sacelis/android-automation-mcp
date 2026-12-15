@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import shlex
 import time
 import uuid
 from pathlib import Path
@@ -296,6 +297,96 @@ def _pinch(cfg: dict) -> dict:
         raise StepFailed("pinch: uinput unavailable or failed (needs the `uinput` "
                          f"command, Android 12+): {detail}")
     return {"direction": direction, "x": cx, "y": cy, "from": 2 * r0, "to": 2 * r1}
+
+
+# `am start` error output; its exit code is not a reliable signal.
+_AM_ERROR_RE = re.compile(
+    r"(?im)^.*(?:unable to resolve|^\s*Error[ :]|^[\w.$]*(?:Exception|Error):"
+    r"|Exception occurred|Security exception).*$")
+
+
+def _open_link(uri: str, package: str | None = None) -> dict:
+    """Send a VIEW intent for ``uri`` (a deeplink), optionally to one package."""
+    uri = str(uri or "").strip()
+    if not uri:
+        raise StepFailed("open_link: 'uri' is empty")
+    cmd = f"am start -W -a android.intent.action.VIEW -d {shlex.quote(uri)}"
+    if package:
+        cmd += f" {shlex.quote(str(package))}"
+    # -W waits for the launch to draw, which a cold start makes slow.
+    out = _device().shell(f"{cmd} 2>&1", timeout=3 * config.SHELL_TIMEOUT_NORMAL) or ""
+    error = _AM_ERROR_RE.search(out)
+    if error:
+        if "unable to resolve" in out.lower():
+            raise StepFailed("open_link: nothing handles the link"
+                             + (f" in '{package}'" if package else "")
+                             + " (unable to resolve intent)")
+        # The intent is echoed with its data, which can carry tokens.
+        line = re.sub(r"dat=\S+", "dat=...", error.group(0).replace(uri, "..."))
+        raise StepFailed(f"open_link: {line.strip()[:160]}")
+    activity = re.search(r"(?m)^Activity:\s*(\S+)", out)
+    return {"activity": activity.group(1) if activity else "started"}
+
+
+# `logcat -v epoch`: seconds.millis, pid, tid, level, "tag: message".
+_LOG_LINE_RE = re.compile(r"^\s*(\d+\.\d+)\s+(\d+)\s+\d+\s+[VDIWEFA]\s+(.*)$")
+LOG_POLL_S = 0.8
+
+
+def _device_time() -> str | None:
+    """The device clock as ``seconds.millis`` (what ``logcat -t`` takes), or None."""
+    try:
+        out = _device().shell("date +%s.%N", timeout=config.SHELL_TIMEOUT_FAST)
+    except Exception:
+        return None
+    m = re.match(r"\s*(\d+)(?:\.(\d{3}))?", out or "")
+    return f"{m.group(1)}.{m.group(2) or '000'}" if m else None
+
+
+def _assert_log(cfg: dict, since: str | None) -> dict:
+    """Wait for a logcat line matching ``pattern``, logged at or after ``since``.
+
+    The buffer is never cleared. Matched lines can hold tokens, so only their
+    count leaves this function.
+    """
+    pattern = str(cfg["pattern"])
+    try:
+        rx = re.compile(pattern)
+    except re.error as e:
+        raise StepFailed(f"assert_log: bad regex /{pattern}/: {e}")
+    if not since:
+        raise StepFailed("assert_log: could not read the device time at flow start")
+    tag, package = cfg.get("tag"), cfg.get("package")
+    timeout_s = float(cfg.get("timeout_s", 10))
+    device = _device()
+    pids: set = set()   # every pid the package had while waiting (it may restart)
+    deadline = time.monotonic() + timeout_s
+    while True:
+        if package:
+            pids.update((device.shell(f"pidof {shlex.quote(str(package))}",
+                                      timeout=config.SHELL_TIMEOUT_FAST) or "").split())
+        out = device.shell(f"logcat -d -v epoch -t {since}",
+                           timeout=config.SHELL_TIMEOUT_NORMAL) or ""
+        count = 0
+        for line in out.splitlines():
+            m = _LOG_LINE_RE.match(line)
+            if not m or float(m.group(1)) < float(since):
+                continue
+            if package and m.group(2) not in pids:
+                continue
+            line_tag, _, message = m.group(3).partition(": ")
+            line_tag = line_tag.rstrip()
+            if tag and line_tag != str(tag):
+                continue
+            if rx.search(f"{line_tag}: {message}"):
+                count += 1
+        if count:
+            return {"matches": count, "pattern": pattern}
+        if time.monotonic() >= deadline:
+            hint = f" (package '{package}' is not running)" if package and not pids else ""
+            raise StepFailed(f"assert_log: 0 lines matched /{pattern}/ "
+                             f"within {timeout_s:g}s{hint}")
+        time.sleep(LOG_POLL_S)
 
 
 def _scroll(cfg: dict) -> dict:
