@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.2.4 (2026-12-15)
+## Unreleased
 
 - Fix (#2): `emulator(action="start")` no longer hangs the MCP call. The whole start path has a deadline, `min(EMULATOR_BOOT_TIMEOUT, EMULATOR_START_DEADLINE)` (new, default 90 s), for both the local SDK and the `EMULATOR_API_URL` backends, and `wait_for_device` is capped to what is left of it. The result has `status`: `booted`, `booting` (still coming up; confirm with `list_devices`) or `failed` with `reason`. A dead HTTP session (no pid), a missing serial or a service error falls back to the local SDK when found, else fails with a clear reason. Local start used to raise at the timeout; it now returns `booting`.
 
