@@ -1,0 +1,60 @@
+name: settings_easter_egg
+description: >
+  Launch the Android 14 platform logo easter egg from Settings > Android version.
+  Opens the Android version page through Settings search, moves focus to the
+  "Android version" entry and activates it eight times with ENTER, then asserts the
+  Settings page has been covered by the egg and leaves it with HOME. Precondition:
+  the Settings app is running (see open_settings.yaml). The flow ends on the
+  launcher, so relaunch Settings before running it again. Labels are for API 34
+  (Android 14), English. BACK does not dismiss the egg on this image, so HOME is used.
+steps:
+  - use:
+      flow: open_settings.yaml
+    name: start from Settings home
+  - tap:
+      label: "Search settings"
+    name: open Settings search
+  - wait:
+      seconds: 1.5
+    name: let the search screen open
+  - retry:
+      times: 3
+      do:
+        - set_text:
+            label: "Search settings"
+            value: "Android version"
+          self_heal: false
+          name: search for Android version
+  - wait_until:
+      element: "Kernel version"
+      timeout_s: 10
+    name: results are shown
+  - tap:
+      label: "Kernel version"
+    name: open the Android version page from its search result
+  - wait_until:
+      element: "Android security update"
+      timeout_s: 10
+    name: Android version page is loaded
+  - repeat:
+      times: 4
+      do:
+        - press_key:
+            key: DPAD_UP
+          name: move focus up to the Android version entry
+  - repeat:
+      times: 8
+      do:
+        - press_key:
+            key: ENTER
+          name: activate the Android version entry
+  - assert:
+      not_element: "Android security update"
+    name: the Settings page is covered by the easter egg
+  - press_key:
+      key: HOME
+    name: leave the easter egg
+on_error:
+  - press_key:
+      key: HOME
+    name: leave the easter egg or Settings

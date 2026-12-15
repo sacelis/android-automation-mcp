@@ -1,0 +1,36 @@
+name: open_settings
+description: >
+  Sub-flow for the other Settings examples: bring the Settings home screen to the
+  front. Starts the Settings app itself (`launch`), so no precondition is needed.
+  Presses BACK until the "Search settings" bar is visible, so it works from any
+  Settings sub-page, then scrolls the home list back to the top, because Settings
+  keeps its scroll position between visits. Including flows reference it by name
+  (`flow: open_settings.yaml`), which resolves from the including file's folder.
+ends_on:
+  element: "Search settings"
+steps:
+  - launch:
+      package: com.android.settings
+    name: start or bring up Settings
+  - repeat:
+      until:
+        element: "Search settings"
+      max_iterations: 8
+      do:
+        - press_key:
+            key: BACK
+          name: back one level
+        - wait:
+            seconds: 1
+  - wait_until:
+      element: "Search settings"
+      timeout_s: 10
+    name: Settings home is visible
+  - retry:
+      times: 4
+      do:
+        - scroll_to:
+            label: "Network & internet"
+            direction: up
+          self_heal: false
+          name: scroll the home list back to the top

@@ -1,0 +1,19 @@
+name: settings_suite
+description: >
+  A suite of three pieces run in a row on the Settings app: open the home screen,
+  read the Storage figure, then turn Wi-Fi off and back on. Every step is a `use`,
+  so `list_flows` reports it as a suite. open_settings.yaml declares ends_on (the
+  Settings home screen), and the next piece's first `use` reuses that screen check
+  instead of dumping the UI again. Labels are for API 34, English.
+steps:
+  - use:
+      flow: open_settings.yaml
+    name: open Settings home
+  - use:
+      flow: settings_storage.yaml
+    name: read the Storage figure
+  - use:
+      flow: settings_wifi_toggle.yaml
+      with:
+        restore: true
+    name: toggle Wi-Fi off and on

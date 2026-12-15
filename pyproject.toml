@@ -1,0 +1,61 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "android-automation-mcp"
+dynamic = ["version"]
+description = "MCP server for Android device control & UI automation via ADB (USB, WiFi, emulator)"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [
+    {name = "sacelis"},
+]
+keywords = [
+    "mcp",
+    "model-context-protocol",
+    "android",
+    "adb",
+    "automation",
+    "ui-automation",
+    "testing",
+    "emulator",
+    "ai",
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Testing",
+]
+
+dependencies = [
+    "mcp>=1.19.0,<2.0.0",
+    "adbutils>=2.0.0",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+# Image-only features: annotation overlays, long screenshots, pixel diff.
+# The server runs without these (they degrade to text/raw screenshots).
+images = ["Pillow>=10.0.0"]
+
+[project.urls]
+Homepage = "https://github.com/sacelis/android-automation-mcp"
+Repository = "https://github.com/sacelis/android-automation-mcp"
+Issues = "https://github.com/sacelis/android-automation-mcp/issues"
+
+[tool.setuptools.dynamic]
+version = {attr = "android_automation.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["android_automation*"]

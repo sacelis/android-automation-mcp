@@ -1,0 +1,41 @@
+name: settings_storage
+description: >
+  Open Settings > Storage, wait for the "used" figure to load, capture it into a
+  variable, assert it has a size shape such as "3.2 GB used", log it, and go back.
+  It opens Settings through open_settings.yaml, so it can start from anywhere, and
+  it ends on the home screen again. The used figure is its output.
+ends_on:
+  element: "Search settings"
+outputs:
+  - storage_used
+vars:
+  storage_used: ""
+steps:
+  - use:
+      flow: open_settings.yaml
+    name: start from Settings home
+  - scroll_to:
+      label: "Storage"
+    name: find the Storage row
+  - tap:
+      label: "Storage"
+    name: open Storage
+  - wait_until:
+      element: 'regex:^[0-9.]+ [kMGT]?B used$'
+      timeout_s: 20
+    name: usage has loaded
+  - capture:
+      var: storage_used
+      from:
+        label: 'regex:^[0-9.]+ [kMGT]?B used$'
+    name: read the used figure
+  - assert:
+      var:
+        name: storage_used
+        matches: 'regex:^[0-9.]+ [kMGT]?B used$'
+    name: used figure has a size
+  - log:
+      message: "Storage used: ${storage_used}"
+  - press_key:
+      key: BACK
+    name: back to Settings home

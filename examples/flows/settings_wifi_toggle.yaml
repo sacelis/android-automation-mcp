@@ -1,0 +1,69 @@
+name: settings_wifi_toggle
+description: >
+  Turn Wi-Fi off and back on from Settings > Network & internet > Internet. Asserts
+  the state after each change. The Internet page shows an "Add network" entry only
+  while Wi-Fi is on, so that entry is the state check. Starts with Wi-Fi on. Set
+  restore to false to leave Wi-Fi off at the end (default true). on_error makes a
+  best-effort attempt to switch Wi-Fi back on. It opens Settings through
+  open_settings.yaml, so it can start from anywhere. Labels are for API 34, English.
+inputs:
+  restore:
+    type: bool
+    default: true
+    description: "Turn Wi-Fi back on at the end of the flow"
+steps:
+  - use:
+      flow: open_settings.yaml
+    name: start from Settings home
+  - scroll_to:
+      label: "Network & internet"
+    name: find Network & internet
+  - tap:
+      label: "Network & internet"
+    name: open Network & internet
+  - wait_until:
+      element: "Internet"
+      timeout_s: 10
+    name: network page is loaded
+  - tap:
+      label: "Internet"
+    name: open Internet
+  - wait_until:
+      element: "Add network"
+      timeout_s: 15
+    name: Wi-Fi is on at the start
+  - tap:
+      label: 'regex:^Wi.Fi$'
+    name: turn Wi-Fi off
+  - wait_until:
+      not_element: "Add network"
+      timeout_s: 15
+    name: Wi-Fi has turned off
+  - assert:
+      not_element: "Add network"
+    name: Wi-Fi is off
+  - if:
+      var:
+        name: restore
+        equals: "true"
+      then:
+        - tap:
+            label: 'regex:^Wi.Fi$'
+          name: turn Wi-Fi back on
+        - wait_until:
+            element: "Add network"
+            timeout_s: 15
+          name: Wi-Fi has turned on
+        - assert:
+            element: "Add network"
+          name: Wi-Fi is on again
+on_error:
+  - if:
+      not_element: "Add network"
+      then:
+        - if:
+            element: 'regex:^Wi.Fi$'
+            then:
+              - tap:
+                  label: 'regex:^Wi.Fi$'
+                name: "best effort: turn Wi-Fi back on"
