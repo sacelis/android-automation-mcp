@@ -61,10 +61,15 @@ on_error:
 
 | Action | Config | Notes |
 |---|---|---|
-| `tap` | `{label}` | Resolve label → tap. Fails on ambiguity |
+| `tap` | `{label}` or `{x, y}` | Resolve label → tap, or tap raw screen coordinates. Fails on ambiguity |
 | `tap_any` | `{labels: [...]}` | Tap first label that resolves uniquely |
 | `set_text` | `{label, value}` | Focus field by label/placeholder, type, dismiss keyboard |
 | `scroll_to` | `{label, direction?, max_scrolls?, tap?}` | Scroll until label visible |
+| `long_press` | `{label \| x, y, duration_ms?}` | Press and hold an element or a point (default 1000 ms). With a label it scrolls to it on failure |
+| `swipe` | `{x1, y1, x2, y2, duration_ms?}` or `{direction, percentage?, duration_ms?}` | `direction` is the **finger** direction (`left` advances a carousel) — the opposite of `scroll`. Default 300 ms, 0.5 of the screen |
+| `scroll` | `{direction?, container?, percentage?, speed?, anchor?}` | Semantic scroll; `direction` is where the content goes (`down` shows lower content). Opposite of `swipe` |
+| `scroll_to_end` | `{direction?, max_scrolls?}` | Scroll until two swipes in a row change nothing (default 15 scrolls max) |
+| `pinch` | `{direction?, x?, y?, percentage?, duration_ms?, steps?}` | Two-finger pinch at a point (default screen centre). `direction: out` spreads the fingers = zoom in; `in` = zoom out. Uses raw `sendevent` multi-touch (plain `input` has none; falls back to `su` when the shell user cannot write `/dev/input`); fails clearly if the device has no multi-touch input device |
 | `press_key` | `{key}` | BACK/HOME/ENTER/keycode |
 | `wait` | `{seconds}` | Sleep |
 | `wait_until` | `{element \| not_element \| screen_has \| var \| equals \| gone, timeout_s?}` | Poll condition |
@@ -252,11 +257,11 @@ failed. With no explicit `fallbacks:`, the defaults are derived from the action:
 
 | Action | Derived fallback |
 |---|---|
-| `tap` / `long_press` with a label | `scroll_to(label)`, then retry the tap |
+| `tap` / `long_press` with a label (not x/y) | `scroll_to(label)`, then retry the tap |
 | `tap_any` | `scroll_to` each of the first 3 labels, then retry |
 | `set_text` with a label | `scroll_to(label)`, then retry the type |
 | `assert` / `wait_until` / `scroll_to` | short `wait`, then retry |
-| `wait` / `log` / `screenshot` / `capture` / `press_key` | none |
+| `wait` / `log` / `screenshot` / `capture` / `press_key` / `swipe` / `pinch` / `scroll` / `scroll_to_end` / `tap` or `long_press` with x/y | none |
 
 - Explicit `fallbacks:` wins when present.
 - A derived fallback never performs the action itself — the engine retries the

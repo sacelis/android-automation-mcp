@@ -17,6 +17,7 @@ from .parser import validate_flow
 from .actions import (
     StepFailed, _tap_label, _tap_any, _set_text, _scroll_to,
     _wait_until, _capture, _assert, _screenshot, _press_key, _launch,
+    _tap_xy, _long_press, _swipe, _pinch, _scroll, _scroll_to_end,
 )
 
 DEFAULT_ARTIFACTS = Path.home() / ".android-automation" / "artifacts"
@@ -24,6 +25,7 @@ MAX_FLOW_DEPTH = 10
 
 ACTION_SET = frozenset({
     "tap", "tap_any", "set_text", "scroll_to", "press_key", "launch",
+    "long_press", "swipe", "pinch", "scroll", "scroll_to_end",
     "repeat", "if", "retry", "use", "assert", "wait_until",
     "wait", "capture", "screenshot", "log",
 })
@@ -32,6 +34,7 @@ ACTION_SET = frozenset({
 # dumped is stale, so ctx.last_tree is cleared (see _run_step).
 _SCREEN_CHANGING = frozenset({
     "tap", "tap_any", "set_text", "scroll_to", "press_key", "launch", "wait",
+    "long_press", "swipe", "pinch", "scroll", "scroll_to_end",
 })
 
 
@@ -875,6 +878,35 @@ def _dispatch(action: str, cfg: dict, ctx: FlowContext, run_dir: Path,
         # Containers render their own fields lazily (see _do_*); their nested
         # step lists are never rendered here.
         cfg = ctx.render_dict(cfg, action)
+
+    if action == "tap" and "label" not in cfg:
+        d = _tap_xy(cfg["x"], cfg["y"])
+        return f"tapped ({d['x']},{d['y']})", {}, []
+
+    if action == "long_press":
+        d = _long_press(cfg.get("label"), cfg.get("x"), cfg.get("y"),
+                        int(cfg.get("duration_ms", 1000)))
+        _note_tiebreak(ctx, d)
+        return f"long-pressed {d['target']} for {d['duration_ms']}ms", {}, []
+
+    if action == "swipe":
+        d = _swipe(cfg)
+        return (f"swiped ({d['x1']},{d['y1']}) -> ({d['x2']},{d['y2']}) "
+                f"in {d['duration_ms']}ms"), {}, []
+
+    if action == "pinch":
+        d = _pinch(cfg)
+        return f"pinched {d['direction']} at ({d['x']},{d['y']})", {}, []
+
+    if action == "scroll":
+        d = _scroll(cfg)
+        return f"scrolled {d['direction']}", {}, []
+
+    if action == "scroll_to_end":
+        d = _scroll_to_end(cfg.get("direction", "down"),
+                           int(cfg.get("max_scrolls", 15)))
+        return (f"scrolled {d['direction']} {d['scrolls']}x"
+                f"{' (end reached)' if d['reached_end'] else ' (limit hit)'}"), {}, []
 
     if action == "tap":
         d = _tap_label(cfg["label"])

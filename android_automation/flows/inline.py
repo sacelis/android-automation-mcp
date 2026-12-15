@@ -39,7 +39,9 @@ _ALIASES = {
 
 # Actions whose config is a bare scalar in the shorthand form.
 _SCALAR_ACTIONS = {"tap": "label", "set_text": "label", "press_key": "key",
-                   "wait": "seconds", "log": "message"}
+                   "wait": "seconds", "log": "message",
+                   "long_press": "label", "swipe": "direction",
+                   "scroll": "direction", "scroll_to_end": "direction"}
 
 
 def _normalize_step(step: dict) -> dict:

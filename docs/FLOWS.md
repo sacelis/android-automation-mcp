@@ -109,7 +109,15 @@ flow must begin from a screen it knows:
   (as above), or navigate there in the first steps, or write the precondition
   in `description:` and let the caller guarantee it.
 - Matching is by label, not by coordinates, so a flow survives a different
-  device resolution. It does not survive a different screen.
+  device resolution. It does not survive a different screen. Coordinate steps
+  (`tap`/`long_press` with `x`,`y`, and `swipe` with points) do not.
+
+Gesture steps beyond label taps: `long_press` (label or x/y), `swipe`
+(points or `direction`; `direction` is the finger direction, the opposite of
+`scroll`), `scroll`, `scroll_to_end` and `pinch` (`direction: out` = zoom in,
+`in` = zoom out; raw `sendevent` multi-touch, fails clearly when the device has
+no multi-touch input device). `swipe`, `pinch`, `scroll` and `scroll_to_end` get
+no derived fallback. Full config in FLOW_REFERENCE.md.
 
 ## 5. Labels
 
@@ -488,7 +496,7 @@ skipped first. An optional piece (`optional: true`) that fails is reported in
 
 **Cost.** `starts_on` reuses the UI tree that the last condition dumped. So in a
 suite, `A.ends_on` followed by `B.starts_on` costs no extra dump. Any action step
-(`tap`, `tap_any`, `set_text`, `scroll_to`, `press_key`, `launch`, `wait`, or a
+(`tap`, `tap_any`, `set_text`, `scroll_to`, `press_key`, `launch`, `wait`, a gesture step, or a
 fallback) makes that tree stale, and the next check dumps again. Flows without
 `starts_on` or `ends_on` run exactly as before.
 
