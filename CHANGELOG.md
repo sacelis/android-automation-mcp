@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.2 (2026-12-15)
 
 - Fix (#12): a failed step leaves the screen as it found it. When a `tap` (or `tap_any`, `set_text`, `long_press`) label is not found, its scroll fallback now scrolls back by the swipes that moved the list, so a corrected step on resume meets the list where the failed one started. Passing flows and a fallback that finds its target are unchanged.
 
