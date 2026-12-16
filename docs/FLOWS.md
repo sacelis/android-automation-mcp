@@ -353,6 +353,37 @@ If the Wi-Fi label does not match, the first call returns `needs_recovery`
 with `goal` and `hint` in `recovery_context`. The agent then resends the call
 with a `recovery_action` or `test_patch` (section 9).
 
+## 9b. Animations: what can be checked
+
+The tool does not verify animations. It has no animation or frame assertion,
+and no video recording step. What you can do today:
+
+- **Log line from the app.** If the app logs when an animation starts or ends,
+  check that line with `assert_log` (see [Asserting on app logs](FLOW_REFERENCE.md#asserting-on-app-logs)).
+  The app must add the log line itself. This shows the code path ran, not that
+  the animation looked right.
+
+  ```yaml
+  - tap: { label: "Settings" }
+  - assert_log: { pattern: "transition end: settings", tag: "MyApp", package: "com.example.app" }
+  ```
+
+- **Screen recording, outside the tool.** `adb shell screenrecord` records the
+  screen for a person to watch. It can show whether a back or dismiss transition
+  animated or cut instantly, and a screen that never settles. It cannot time a
+  forward transition, because app load time is mixed in, and it cannot judge how
+  an animation looks.
+- **`adb shell dumpsys gfxinfo <package>`** reports frame counts and janky %. In
+  the investigation it did not separate animations on from off, so do not gate
+  on it.
+- **Exact timing or intermediate states** need the Compose test clock or Espresso
+  tests inside the app project.
+
+Evidence: one API 34 emulator with system apps (Settings, Clock). The numbers are
+in [issue #25](https://github.com/sacelis/android-automation-mcp/issues/25).
+
+Turning animator scales off makes flows steadier, but then nothing animates.
+
 ## 10. Devices and leases
 
 - **Choosing a device.** Pass `serial` on the tool call (tool schemas expose it,
