@@ -218,7 +218,7 @@ def typing(monkeypatch):
     monkeypatch.setattr(dev, "clear_focused_edittext", lambda *a, **k: None)
     monkeypatch.setattr(dev, "hide_keyboard", lambda *a, **k: {"method": "none"})
 
-    def fake_enter(device, value, target=None):
+    def fake_enter(device, value, target=None, **kw):
         typed.append(value)
         return {"path": "shell", "verified": True, "note": None}
     monkeypatch.setattr(actions.te, "enter_text", fake_enter)

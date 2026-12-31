@@ -125,9 +125,13 @@ def _set_text(label: str, value: str, hide_keyboard: bool = True, index=None) ->
     # The lookup tree predates the tap, so the field is read by its bounds
     # there rather than by the focus flag; clear_focused_edittext falls back to
     # a fresh dump when the field is not in that tree.
-    dev.clear_focused_edittext(device, xml=xml, bounds=r.bounds)
+    # ASCII text: leftovers are looked for in the read-back after typing, which
+    # saves a dump. Clearing only, or the IME path, re-reads right away.
+    reread = not value or bool(te.non_ascii_chars(value))
+    old = dev.clear_focused_edittext(device, xml=xml, bounds=r.bounds, verify=reread)
     try:
-        res_ = te.enter_text(device, value, target=r)
+        res_ = te.enter_text(device, value, target=r,
+                             cleared_unverified=bool(old) and not reread)
     except (te.UnicodeEntryUnavailable, te.TextEntryError) as e:
         raise StepFailed(f"set_text: '{label}': {e}")
     hide_method = "none"

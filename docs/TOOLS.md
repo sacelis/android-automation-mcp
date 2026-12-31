@@ -182,7 +182,8 @@ keyboard, so dialogs and activities are not dismissed). On gesture-navigation
 devices a back swipe would close dialogs, so it is only a fallback. If the
 keyboard lingers, call `get_window_info` and check `imeVisible`. Text is ASCII
 only; accented characters are stripped. In flows, a mismatch after typing fails
-the step (see [FLOWS.md](FLOWS.md)).
+the step (see [FLOWS.md](FLOWS.md)). Leftover old text is checked in the same
+read-back; when it cannot be ruled out, the field is cleared and typed again.
 
 ## Logcat patterns
 

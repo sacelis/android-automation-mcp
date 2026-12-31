@@ -9,7 +9,7 @@ from . import config
 from .device import get_device, cached_activity
 from .view_tree import get_view_xml, parse_bounds_rect, find_clickable_ancestor
 from .elements import element_to_info, infer_role, has_scrollable_ancestor
-from .window import get_window_info, get_viewport
+from .window import get_window_info, get_viewport, get_display
 
 _APP_WINDOW_TYPES = config.APP_WINDOW_TYPES
 _SYSTEM_PACKAGES = config.SYSTEM_PACKAGES
@@ -1068,8 +1068,17 @@ def perform_scroll(
     else:
         distance = int(cw * percentage)
 
-    tx = max(0, min(ax + dx * distance, 1079))
-    ty = max(0, min(ay + dy * distance, 1919))
+    tx = max(0, ax + dx * distance)
+    ty = max(0, ay + dy * distance)
+    # The viewport/container is on screen, so a swipe inside it needs no clamp.
+    # One that reaches its far edge is clamped to the real screen (rotation and
+    # `wm size` included), read only then.
+    if max(ax, tx) >= cx2 or max(ay, ty) >= cy2:
+        display = get_display()
+        max_x = (display["w"] if display else cx2) - 1
+        max_y = (display["h"] if display else cy2) - 1
+        ax, tx = min(ax, max_x), min(tx, max_x)
+        ay, ty = min(ay, max_y), min(ty, max_y)
 
     if tx == ax and ty == ay:
         return {"error": "Scroll distance too small \u2014 swipe would be zero pixels"}

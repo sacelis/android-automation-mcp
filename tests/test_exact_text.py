@@ -124,14 +124,14 @@ def test_set_text_non_ascii_without_helper_fails_not_normalizes(setup):
 
 
 def test_set_text_mismatch_fails(setup, monkeypatch):
-    monkeypatch.setattr(te, "read_field", lambda x=None, t=None: ("Pe", False))
+    monkeypatch.setattr(te, "read_field", lambda x=None, t=None, **kw: ("Pe", False))
     with pytest.raises(StepFailed) as e:
         actions._set_text("Name", "Pedro")
     assert "mismatch" in str(e.value)
 
 
 def test_set_text_ok_with_formatting_field(setup, monkeypatch):
-    monkeypatch.setattr(te, "read_field", lambda x=None, t=None: ("$12.345", False))
+    monkeypatch.setattr(te, "read_field", lambda x=None, t=None, **kw: ("$12.345", False))
     out = actions._set_text("Amount", "12345")
     assert out["verified"] is True and out["value"] == "12345"
 
@@ -159,7 +159,7 @@ def test_broadcast_without_completed_line_fails():
 
 def test_real_broadcast_success_output_with_matching_readback_passes(monkeypatch):
     d = FakeDevice(ime_list=ADB, broadcast=REAL_SUCCESS_OUTPUT)
-    monkeypatch.setattr(te, "read_field", lambda x=None, t=None: ("Bogotá", False))
+    monkeypatch.setattr(te, "read_field", lambda x=None, t=None, **kw: ("Bogotá", False))
     monkeypatch.setattr(te.time, "sleep", lambda s: None)
     r = te.enter_text(d, "Bogotá")
     assert r["path"] == te.PATH_ADBKEYBOARD and r["verified"] is True
@@ -167,7 +167,7 @@ def test_real_broadcast_success_output_with_matching_readback_passes(monkeypatch
 
 def test_real_broadcast_success_output_with_none_readback_fails(monkeypatch):
     d = FakeDevice(ime_list=ADB, broadcast=REAL_SUCCESS_OUTPUT)
-    monkeypatch.setattr(te, "read_field", lambda x=None, t=None: (None, False))
+    monkeypatch.setattr(te, "read_field", lambda x=None, t=None, **kw: (None, False))
     monkeypatch.setattr(te.time, "sleep", lambda s: None)
     with pytest.raises(te.TextEntryError):
         te.enter_text(d, "Bogotá")
@@ -188,7 +188,7 @@ def test_helper_disabled_if_it_was_not_enabled_before():
 
 def test_verified_none_on_adbkeyboard_path_fails(monkeypatch):
     d = FakeDevice(ime_list=ADB)
-    monkeypatch.setattr(te, "read_field", lambda x=None, t=None: (None, False))
+    monkeypatch.setattr(te, "read_field", lambda x=None, t=None, **kw: (None, False))
     monkeypatch.setattr(te.time, "sleep", lambda s: None)
     with pytest.raises(te.TextEntryError):
         te.enter_text(d, "ñ")
@@ -196,21 +196,21 @@ def test_verified_none_on_adbkeyboard_path_fails(monkeypatch):
 
 def test_verified_none_password_on_adbkeyboard_passes_with_note(monkeypatch):
     d = FakeDevice(ime_list=ADB)
-    monkeypatch.setattr(te, "read_field", lambda x=None, t=None: ("***", True))
+    monkeypatch.setattr(te, "read_field", lambda x=None, t=None, **kw: ("***", True))
     monkeypatch.setattr(te.time, "sleep", lambda s: None)
     r = te.enter_text(d, "ñ")
     assert r["verified"] is None and "password" in r["note"]
 
 
 def test_ascii_unreadable_does_not_fail(monkeypatch):
-    monkeypatch.setattr(te, "read_field", lambda x=None, t=None: (None, False))
+    monkeypatch.setattr(te, "read_field", lambda x=None, t=None, **kw: (None, False))
     monkeypatch.setattr(te.time, "sleep", lambda s: None)
     assert te.enter_text(FakeDevice(), "abc")["verified"] is None
 
 
 def test_mismatch_reread_once_then_passes(monkeypatch):
     seq = iter([("Pe", False), ("Pedro", False)])
-    monkeypatch.setattr(te, "read_field", lambda x=None, t=None: next(seq))
+    monkeypatch.setattr(te, "read_field", lambda x=None, t=None, **kw: next(seq))
     monkeypatch.setattr(te.time, "sleep", lambda s: None)
     assert te.enter_text(FakeDevice(), "Pedro")["verified"] is True
 
@@ -241,7 +241,7 @@ def _recovery(monkeypatch, d):
     field = type("R", (), dict(found=True, unreadable=False, x=1, y=1, bounds="b", rid=""))()
     monkeypatch.setattr(resolver, "resolve_text_field", lambda *a, **k: field)
     monkeypatch.setattr(devmod, "get_device", lambda: d)
-    monkeypatch.setattr(devmod, "clear_focused_edittext", lambda x: None)
+    monkeypatch.setattr(devmod, "clear_focused_edittext", lambda x, **kw: None)
     monkeypatch.setattr(te.time, "sleep", lambda s: None)
     return recovery
 
@@ -257,10 +257,10 @@ def test_recovery_set_text_non_ascii_without_helper_fails(monkeypatch):
 def test_recovery_set_text_mismatch_fails_and_ok_on_match(monkeypatch):
     d = FakeDevice()
     rec = _recovery(monkeypatch, d)
-    monkeypatch.setattr(te, "read_field", lambda x=None, t=None: ("Pe", False))
+    monkeypatch.setattr(te, "read_field", lambda x=None, t=None, **kw: ("Pe", False))
     act = rec.RecoveryAction("set_text", {"label": "N", "value": "Pedro"})
     assert rec.apply_recovery_action(act)["ok"] is False
-    monkeypatch.setattr(te, "read_field", lambda x=None, t=None: ("Pedro", False))
+    monkeypatch.setattr(te, "read_field", lambda x=None, t=None, **kw: ("Pedro", False))
     assert rec.apply_recovery_action(act)["ok"] is True
 
 
@@ -268,7 +268,7 @@ def test_recovery_set_text_mismatch_fails_and_ok_on_match(monkeypatch):
 def _tool(monkeypatch, d):
     from android_automation import tools
     monkeypatch.setattr(tools.dev, "get_device", lambda: d)
-    monkeypatch.setattr(tools.dev, "clear_focused_edittext", lambda x: None)
+    monkeypatch.setattr(tools.dev, "clear_focused_edittext", lambda x, **kw: None)
     monkeypatch.setattr(tools.dev, "hide_keyboard", lambda x: {"hidden": True, "method": "back"})
     monkeypatch.setattr(te.time, "sleep", lambda s: None)
     monkeypatch.setattr(tools.time, "sleep", lambda s: None)
@@ -294,13 +294,13 @@ def test_tool_set_text_path_selection_error(monkeypatch):
 
 def test_tool_set_text_mismatch_error(monkeypatch):
     tools = _tool(monkeypatch, FakeDevice())
-    monkeypatch.setattr(te, "read_field", lambda x=None, t=None: ("Pe", False))
+    monkeypatch.setattr(te, "read_field", lambda x=None, t=None, **kw: ("Pe", False))
     r = _call(tools, "Pedro")
     assert r["status"] == "error" and "mismatch" in r["message"]
 
 
 def test_tool_set_text_success(monkeypatch):
     tools = _tool(monkeypatch, FakeDevice())
-    monkeypatch.setattr(te, "read_field", lambda x=None, t=None: ("Pedro", False))
+    monkeypatch.setattr(te, "read_field", lambda x=None, t=None, **kw: ("Pedro", False))
     r = _call(tools, "Pedro")
     assert "status" not in r or r["status"] != "error"
