@@ -13,7 +13,7 @@ A short guide for an AI agent that has this server's tools. Server name:
 | Find by resource-id | `search_elements(id="com.example.app:id/foo")` | |
 | Coordinates for everything | `get_ui_tree(format="objects")` | use `centerX` / `centerY` |
 | Type into a field | `set_text(text="...", label="Field label")` | |
-| Run a known sequence | `act(steps=[...])` | one call, one line per step; a missing label fails at once (`self_heal: true` on a step scrolls); no `wait` after label taps, `wait_until` for slow content |
+| Run a known sequence | `act(steps=[...])` | one call, one line per step; a missing label fails at once (`self_heal: true` on a step scrolls); chain label steps without `wait`; `wait_until` only for slow content (each poll costs a dump) |
 | Run a saved flow | `run_flow(path_or_name="name", inputs={...})` | branch on `ok` |
 | Find flows to reuse | `list_flows()` | the index: inputs, outputs, `starts_on`/`ends_on`, `uses`, `suite` |
 | Errors after an action | `clear_logcat()`, act, `search_logcat(level="E")` | |

@@ -2286,8 +2286,9 @@ def handle_act(args: dict) -> list:
 
     Failure is never hidden: each step reports ok/failed, steps after a failure
     are reported `skipped`, and `stop_on_failure=false` records the failure and
-    continues. A missing label fails at once (no derived fallbacks) unless the
-    step sets `self_heal: true`; a failure always returns the screen. `step_timeout_s` clamps `wait`/`wait_until` so a condition that
+    continues. A missing label fails at once (no derived fallbacks, except the
+    short `assert` retry) unless the step sets `self_heal: true`; a failure
+    returns the screen. `step_timeout_s` clamps `wait`/`wait_until` so a condition that
     never comes true cannot burn the whole MCP timeout.
     """
     from .flows import run_flow
@@ -2300,7 +2301,6 @@ def handle_act(args: dict) -> list:
             "status": "error",
             "message": "steps must be a non-empty list",
             "example": [{"tap_text": "Coca cola"},
-                        {"wait_until": {"element": "Qty"}},
                         {"set_text": {"label": "Qty", "value": "2"}}],
         }))]
 

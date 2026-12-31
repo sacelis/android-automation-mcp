@@ -118,12 +118,29 @@ def test_nested_steps_fail_fast_and_can_opt_in(dev, block):
     assert dev["swipes"] > 0
 
 
+def test_assert_keeps_its_one_retry(dev):
+    assert _act([{"assert": "Nope"}])["status"] == "failed"
+    assert dev["dumps"] == 3  # the check, the retry, and a fresh screen
+    assert dev["swipes"] == 0
+
+
+def test_explicit_self_heal_false_wins_on_assert(dev):
+    _act([{"assert": "Nope", "self_heal": False}])
+    assert dev["dumps"] == 2  # the check and the screen
+
+
+def test_nested_assert_keeps_its_retry(dev):
+    _act([{"if": {"element": "Home", "then": [{"assert": {"screen_has": "Nope"}}]}}])
+    assert dev["dumps"] == 4  # the condition, then as above
+
+
 def test_fail_fast_leaves_caller_values_and_input_alone():
     nested = {"tap": {"label": "A"}}
     steps = [{"retry": {"do": [nested, {**nested, "self_heal": True}]}}]
     out = fail_fast(steps)
     assert [s["self_heal"] for s in out[0]["retry"]["do"]] == [False, True]
     assert "self_heal" not in nested and "self_heal" not in steps[0]
+    assert "self_heal" not in fail_fast([{"assert": {"screen_has": "A"}}])[0]
 
 
 def test_run_flow_still_self_heals(dev, tmp_path):

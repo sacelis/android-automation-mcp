@@ -339,7 +339,7 @@ failed. With no explicit `fallbacks:`, the defaults are derived from the action:
 - A derived fallback never performs the action itself — the engine retries the
   primary action, so a fallback that also tapped would tap twice.
 - `self_heal: false` on a flow step opts out of derived fallbacks. In `act` that is the
-  default; `self_heal: true` on a step opts back in.
+  default for every step but `assert`; `self_heal: true` on a step opts back in.
 - Fallbacks run only when the action fails — a passing step pays no extra device work.
 - A healed flow step reports `(self-healed: ...)` in its detail.
 - Derived self-heal scroll budget: up to 8 scrolls per `tap`/`set_text`/`scroll_to` fallback

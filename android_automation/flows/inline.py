@@ -14,11 +14,12 @@ list readable):
     {"assert": "Total: $5.900"}          {"assert": {"screen_has": "Total"}}
     {"press_key": "BACK"}                {"scroll_to": {"label": "Total"}}
 
-No `wait` is needed after a tap by label (it already settles 0.8 s); for slow
-content use `wait_until`. Coordinate taps do not settle.
+No `wait` is needed after a tap by label (it already settles 0.8 s), so chain
+label steps directly. Use `wait_until` only for slow content (network, loading):
+each poll costs a UI dump. Coordinate taps do not settle.
 
 `act` is interactive, so its steps fail fast (see `fail_fast`): a missing label
-reports at once instead of scrolling for it.
+reports at once instead of scrolling for it. `assert` keeps its one retry.
 """
 
 from __future__ import annotations
@@ -75,12 +76,15 @@ def _normalize_step(step: dict) -> dict:
 
 def fail_fast(steps: list) -> list:
     """Copies of validated steps with `self_heal: false` wherever it is unset,
-    nested blocks included. Saved flows reached through `use` are not touched.
+    nested blocks included. `assert` is left alone: its derived fallback is a
+    cheap 0.5 s retry that avoids a false failure after a transition. Saved
+    flows reached through `use` are not touched.
     """
     out = []
     for step in steps:
         step = dict(step)
-        step.setdefault("self_heal", False)
+        if "assert" not in step:
+            step.setdefault("self_heal", False)
         for action, fields in BLOCK_FIELDS.items():
             cfg = step.get(action)
             if isinstance(cfg, dict):
