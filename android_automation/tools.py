@@ -2700,7 +2700,7 @@ def handle_run_flow_with_recovery(args: dict) -> list:
     """Run a flow with AI-in-the-loop recovery.
 
     When a step fails the result has status ``needs_recovery`` and a
-    ``recovery_context``. Call again with that ``recovery_context`` (unchanged)
+    ``recovery_context``. Call again with ``recovery_context={"run_id": ...}``
     plus an optional ``recovery_action`` and/or ``test_patch``; the run
     resumes at the failed step with the variables captured so far.
 
@@ -2712,7 +2712,8 @@ def handle_run_flow_with_recovery(args: dict) -> list:
         path_or_name: Flow name or path
         inputs: Flow input variables
         artifacts_dir: Directory for screenshots/artifacts
-        recovery_context: recovery_context from the previous needs_recovery result
+        recovery_context: {run_id} from the previous needs_recovery result (the
+            whole context is accepted too; only run_id is needed)
         recovery_action: {action: "tap|scroll_to|set_text|press_key|tap_any|swipe|wait|skip", params: {...}}
         test_patch: List of patch ops (replace_step, update_step, insert_step, remove_step, skip_step)
         max_iterations: Max recovery resumes (default 5, hard max 10)
@@ -2750,18 +2751,14 @@ def handle_run_flow_with_recovery(args: dict) -> list:
             rc = report.get("recovery_context") or {}
             scope_note = (" The failure is inside a block (use/if/repeat/retry): resuming re-runs the whole block."
                           if rc.get("resume_scope") == "block" else "")
+            next_args = {"path_or_name": target,
+                         "recovery_context": {"run_id": rc.get("run_id")}}
+            if artifacts_dir:   # per call; inputs and the cap are in the run record
+                next_args["artifacts_dir"] = artifacts_dir
             report["_recovery_guidance"] = {
-                "message": ("Flow needs recovery. Call run_flow_with_recovery again with this "
-                            "result's recovery_context (unchanged) plus recovery_action and/or "
-                            "test_patch. Patches apply to this run only; the flow file is not "
-                            "modified." + scope_note),
-                "next_call_args": {
-                    "path_or_name": target,
-                    "inputs": inputs,
-                    "artifacts_dir": artifacts_dir,
-                    "max_iterations": max_iterations,
-                    "recovery_context": "<this result's recovery_context>",
-                },
+                "message": ("Resume: run_flow_with_recovery with next_call_args plus "
+                            "recovery_action and/or test_patch. Patches are run-only." + scope_note),
+                "next_call_args": next_args,
             }
 
         return [TextContent(type="text", text=to_json(report))]
