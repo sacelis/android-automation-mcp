@@ -92,7 +92,14 @@ def build_snapshot(tree_xml: str, window_info: dict | None = None,
 
 def snapshot() -> dict:
     """Capture the collapsed tree, window info, and activity (one dump)."""
-    snap = build_snapshot(vt.get_view_xml_collapsed())
+    return snapshot_from_raw(vt.get_view_xml())
+
+
+def snapshot_from_raw(raw_xml: str) -> dict:
+    """Snapshot from a raw (uncollapsed) dump — no extra UI dump. The raw tree
+    stays in ``raw_xml`` for callers that compare raw trees."""
+    snap = build_snapshot(vt.collapse_view_xml(raw_xml))
+    snap["raw_xml"] = raw_xml
     remember(snap)
     return snap
 

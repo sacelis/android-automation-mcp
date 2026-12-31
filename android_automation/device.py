@@ -1365,6 +1365,11 @@ def cached_activity() -> str:
     return activity
 
 
+def forget_activity() -> None:
+    """Drop the cached foreground activity, so the next read asks the device."""
+    _activity_cache.clear()
+
+
 _TASK_HEADER_RE = re.compile(r"Task\{")
 _TASK_ID_RE = re.compile(r"\bt(\d+)\b")
 _BASE_ACTIVITY_RE = re.compile(r"(?:baseActivity|realActivity)=(?:ComponentInfo\{)?([A-Za-z0-9_.]+)/")

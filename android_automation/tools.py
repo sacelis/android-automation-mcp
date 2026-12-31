@@ -51,7 +51,9 @@ ReferencesDir = ScreenshotDir / "references"
 annotations_list: list[Annotation] = []
 
 
-def _maybe_ui_diff(args: dict, action: Callable[[], list]) -> list:
+def _maybe_ui_diff(args: dict, action: Callable[[], list], before_xml: str | None = None,
+                   on_before: Callable[[dict, bool], None] | None = None,
+                   after_xml: list | None = None) -> list:
     """Run an interaction and report what it changed.
 
     **On by default** (`diff: false` disables): reading the tree, acting, then
@@ -61,18 +63,36 @@ def _maybe_ui_diff(args: dict, action: Callable[[], list]) -> list:
     The before-snapshot comes from the snapshot cache when it is fresh (the last
     action's after-state), so a warm cache costs one dump instead of two.
     `diff_fresh: true` forces a real before-dump.
+
+    Handlers that already read the screen pass it on: ``before_xml`` is a raw
+    tree dumped by this call (used instead of the cache, being newer), and
+    ``after_xml`` is a list the action may fill with a raw post-action tree.
+    ``on_before(before, dumped_now)`` sees the before-snapshot before acting.
     """
     if args.get("diff") is False:
         result = action()
         uid.invalidate()
         return result
 
-    before = None if args.get("diff_fresh") else uid.cached()
+    before, dumped_now = None, True
+    if before_xml:
+        try:
+            before = uid.snapshot_from_raw(before_xml)
+        except ET.ParseError:
+            pass  # dump again below
+    if before is None and not args.get("diff_fresh"):
+        before, dumped_now = uid.cached(), False
     if before is None:
-        before = uid.snapshot()
+        before, dumped_now = uid.snapshot(), True
+    if on_before:
+        on_before(before, dumped_now)
     result = action()
     uid.invalidate()
-    after = uid.snapshot()
+    if before_xml or on_before:
+        # Reused dumps leave less than the activity cache's TTL between the two
+        # snapshots; the after-state's activity must be read after the action.
+        dev.forget_activity()
+    after = uid.snapshot_from_raw(after_xml[-1]) if after_xml else uid.snapshot()
     diff_text = uid.render(before, after)
     first = result[0] if result else None
     if first is not None and hasattr(first, "text"):
@@ -219,16 +239,30 @@ def handle_swipe(args: dict) -> list:
 
 
 def handle_scroll(args: dict) -> list:
+    container = args.get("container")
+    reuse: dict = {}  # pre_xml for perform_scroll, taken from the diff's before-state
+    post: list[str] = []
+
+    def _on_before(before: dict, dumped_now: bool) -> None:
+        # perform_scroll compares pre_xml only inside a container (contentMoved).
+        # There a cached tree may be stale, so let it dump a fresh one.
+        if not container:
+            reuse["pre_xml"] = before["xml"]
+        elif dumped_now:
+            reuse["pre_xml"] = before.get("raw_xml")
+
     def _act() -> list:
         result = analysis.perform_scroll(
             direction=args.get("direction", "down"),
-            container_bounds=args.get("container"),
+            container_bounds=container,
             percentage=args.get("percentage", 0.85),
             speed=args.get("speed", "normal"),
             anchor=args.get("anchor", "center"),
+            post_xml_out=post,
+            **reuse,
         )
         return [TextContent(type="text", text=to_json(result))]
-    return _maybe_ui_diff(args, _act)
+    return _maybe_ui_diff(args, _act, on_before=_on_before, after_xml=post)
 
 
 # ---- Semantic interaction (label-first, resolver-backed) ----
@@ -268,13 +302,14 @@ def handle_tap_text(args: dict) -> list:
     index, bad = _parse_index(args)
     if bad:
         return [bad]
-    r = res.resolve(label, index=index)
+    xml = _lookup_tree()
+    r = res.resolve(label, xml_str=xml, index=index)
     if not r.found:
         return [TextContent(type="text", text=to_json(_not_found_reply(label, r)))]
     if r.ambiguous:
         return [TextContent(type="text", text=to_json(_ambiguous_reply(
             label, r, message="Multiple matches — pass index, use a more specific label, or tap(x, y).")))]
-    return _maybe_ui_diff(args, lambda: _do_tap_text(label, r))
+    return _maybe_ui_diff(args, lambda: _do_tap_text(label, r), before_xml=xml)
 
 
 def _do_tap_text(label: str, r) -> list:
@@ -529,18 +564,20 @@ def handle_tap_any(args: dict) -> list:
     index, bad = _parse_index(args)
     if bad:
         return [bad]
+    # One tree for every label and for the diff's before-state.
+    xml = None if args.get("diff") is False else _lookup_tree()
 
     def _act() -> list:
         for label in labels:
             # A label with fewer matches than `index` is skipped, like an ambiguous one.
-            r = res.resolve(label, index=index)
+            r = res.resolve(label, xml_str=xml, index=index)
             if r.found and not r.ambiguous:
                 dev.get_device().shell(f"input tap {r.x} {r.y}", timeout=config.SHELL_TIMEOUT_FAST)
                 return [TextContent(type="text", text=to_json({
                     "status": "tapped", "label": label, "x": r.x, "y": r.y,
                     "bounds": r.bounds, "tried": labels, **_tiebreak_field(r)}))]
         return [TextContent(type="text", text=to_json({"status": "not_found", "tried": labels}))]
-    return _maybe_ui_diff(args, _act)
+    return _maybe_ui_diff(args, _act, before_xml=xml)
 
 
 def handle_full_screen_tree(args: dict) -> list:
