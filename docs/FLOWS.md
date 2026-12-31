@@ -180,6 +180,9 @@ back (`text_entry.py` `enter_text`, `verify_field`).
   beyond case and number formatting (a leading currency symbol, separators
   between digits) makes the step clear the field again, re-read it and retype
   once. The tolerant check above then decides.
+- **Moved fields.** If the field at the old bounds does not hold the value, the
+  focused field is read from the same dump. If leftovers are suspected in a
+  field that no longer has the focus, the step fails instead of retyping.
 - **Password fields** are typed but not verified; the step passes with a note.
 - **Empty `value`** clears the field and is not verified.
 - **Use ASCII test data.** Non-ASCII typing (ñ, accents, emoji) is not

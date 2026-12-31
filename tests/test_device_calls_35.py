@@ -193,6 +193,123 @@ def test_clear_text_false_keeps_the_field(phone):
     assert phone.text == "cdab"
 
 
+# ── the keyboard moves the form, or the focus moves on ─────────────────
+
+
+class Form(Phone):
+    """The typed field, plus `other`. After typing, either the form has moved
+    (`other` sits on the old bounds) or the focus has passed to `other`."""
+
+    OTHER_BOUNDS = "[100,700][900,800]"
+
+    def __init__(self, mode, other="Ana", password=False, **kw):
+        super().__init__(**kw)
+        self.mode, self.other, self.secret = mode, other, password
+        self.dumps_after_typing = 0
+
+    def dump(self):
+        self.dumps += 1
+        after = self.count("input text") > 0
+        self.dumps_after_typing += after
+        moved = after and self.mode == "moved"
+        advanced = after and self.mode == "advance"
+        node = ('<node class="android.widget.EditText" text="{}" content-desc="{}" '
+                'focused="{}" password="{}" clickable="true" bounds="{}"/>')
+        flag = {True: "true", False: "false"}
+        typed = node.format("" if self.secret else self.text, "Qty", flag[not advanced],
+                            flag[self.secret], self.OTHER_BOUNDS if moved else BOUNDS)
+        other = node.format(self.other, "Name", flag[advanced], "false",
+                            BOUNDS if moved else self.OTHER_BOUNDS)
+        return ('<hierarchy><node class="android.widget.FrameLayout" '
+                f'bounds="[0,0][1080,1920]">{typed}{other}</node></hierarchy>')
+
+
+def _form(phone, monkeypatch, mode, **kw):
+    form = Form(mode, **kw)
+    for mod in (view_tree, actions, analysis):
+        monkeypatch.setattr(mod, "get_view_xml", lambda: form.dump())
+    for mod in (dev, window, analysis):
+        monkeypatch.setattr(mod, "get_device", lambda *a, **k: form)
+    return form
+
+
+RUNS = [lambda v: _set_text(v),
+        lambda v: actions._set_text("Qty", v)]
+
+
+@pytest.mark.parametrize("run", RUNS, ids=["tool", "flow"])
+@pytest.mark.parametrize("mode", ["moved", "advance"])
+def test_set_text_finds_the_typed_field(phone, monkeypatch, mode, run):
+    form = _form(phone, monkeypatch, mode, text="129")
+    out = run("25")
+    assert "mismatch" not in str(out)
+    assert form.text == "25" and form.other == "Ana"
+    assert form.count("input keyevent 67") == 1
+    assert "input keyevent 67 67 67 67" in form.commands
+    assert form.count("input text") == 1
+    assert form.dumps_after_typing == 1
+
+
+@pytest.mark.parametrize("mode", ["moved", "advance"])
+def test_mismatch_in_both_fields_still_errors(phone, monkeypatch, mode):
+    form = _form(phone, monkeypatch, mode, text="", fmt=lambda s: "??")
+    with pytest.raises(actions.StepFailed, match="mismatch"):
+        actions._set_text("Qty", "25")
+    assert form.count("input text") == 1
+
+
+def test_leftovers_in_the_moved_field_are_cleared_from_that_field(phone, monkeypatch):
+    form = _form(phone, monkeypatch, "moved", text="129", stuck="129",
+                 other="a much longer name")
+    real = form.shell
+
+    def shell(cmd, timeout=None):
+        out = real(cmd, timeout)
+        if cmd.startswith("input text "):
+            form.stuck = ""
+        return out
+
+    form.shell = shell
+    out = actions._set_text("Qty", "25")
+    assert out["verified"] is True and form.text == "25"
+    assert form.count("input text") == 2
+    deletes = [c.split().count("67") for c in form.commands
+               if c.startswith("input keyevent 67")]
+    # First clear of "129", then of "25129": sized by the typed field, not by
+    # the longer text now on the old bounds.
+    assert deletes == [4, 6]
+
+
+def test_leftovers_behind_a_moved_focus_fail_without_retyping(phone, monkeypatch):
+    form = _form(phone, monkeypatch, "advance", text="129", stuck="129")
+    with pytest.raises(actions.StepFailed, match="focus has moved"):
+        actions._set_text("Qty", "25")
+    assert form.count("input text") == 1 and form.other == "Ana"
+    assert form.count("input keyevent 67") == 1
+
+
+def test_moved_password_field_is_not_reported_as_verified(phone, monkeypatch):
+    _form(phone, monkeypatch, "moved", text="", password=True)
+    out = actions._set_text("Qty", "25")
+    assert out["verified"] is None and "password" in out["note"]
+
+
+def test_password_candidate_never_verifies():
+    xml = ('<hierarchy><node class="android.widget.EditText" text="x" bounds="[0,0][1,1]"/>'
+           '<node class="android.widget.EditText" text="25" focused="true" '
+           'password="true" bounds="[0,2][1,3]"/></hierarchy>')
+    target = type("T", (), {"bounds": "[0,0][1,1]", "rid": ""})()
+    assert te.verify_field("25", xml, target)["verified"] is None
+
+
+def test_residue_reread_uses_the_focused_field(phone, monkeypatch):
+    form = _form(phone, monkeypatch, "moved", text="129", other="a much longer name")
+    before = form.dump()
+    form.commands.append("input text x")  # the form has moved
+    dev.clear_focused_edittext(form, xml=before, bounds=BOUNDS)
+    assert form.count("input keyevent 67") == 1  # no deletes for the other field's text
+
+
 # ── liveness and viewport ──────────────────────────────────────────────
 
 

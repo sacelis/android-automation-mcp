@@ -141,11 +141,25 @@ def _bounds_str(target) -> str:
     return getattr(target, "bounds", "") or ""
 
 
-def read_field(xml_str: str | None = None, target=None) -> tuple[str | None, bool]:
+class _Field(tuple):
+    """read_field's (text, is_password). ``stranded``: the target field holds
+    the typed characters among others, and the focus has moved elsewhere."""
+
+    stranded = False
+
+
+def read_field(xml_str: str | None = None, target=None, expected: str | None = None,
+               strict: bool = False) -> tuple[str | None, bool]:
     """Return (text, is_password) of the field set_text targeted.
 
     Prefers the EditText at the target's bounds (then its resource-id); falls
     back to the focused EditText. (None, False) when nothing can be read.
+
+    The keyboard can move the form, putting another field on those bounds, and
+    a field can pass the focus on. So with ``expected``, when the preferred
+    field does not hold it (``strict``: nothing but it), the focused one is
+    checked too, from the same tree. If neither does, the focused field is
+    returned: key events go there.
     """
     try:
         if xml_str is None:
@@ -155,20 +169,40 @@ def read_field(xml_str: str | None = None, target=None) -> tuple[str | None, boo
     except Exception:
         return None, False
     edits = [e for e in root.iter() if (e.get("class", "") or "").endswith("EditText")]
+    matched = None
     if target is not None:
         b = _bounds_str(target).replace(" ", "")
         rid = getattr(target, "rid", "") or ""
-        for e in edits:
-            if b and e.get("bounds", "").replace(" ", "") == b:
-                return e.get("text", ""), e.get("password", "") == "true"
-        if rid:
+        matched = next((e for e in edits
+                        if b and e.get("bounds", "").replace(" ", "") == b), None)
+        if matched is None and rid:
             hits = [e for e in edits if (e.get("resource-id") or "").split("/")[-1] == rid]
             if len(hits) == 1:
-                return hits[0].get("text", ""), hits[0].get("password", "") == "true"
-    for e in edits:
-        if e.get("focused", "") == "true":
-            return e.get("text", ""), e.get("password", "") == "true"
-    return None, False
+                matched = hits[0]
+    focused = next((e for e in edits if e.get("focused", "") == "true"), None)
+
+    def _read(node) -> _Field:
+        return _Field((node.get("text", ""), node.get("password", "") == "true"))
+
+    def _holds(node) -> bool:
+        text, is_password = _read(node)
+        return (not is_password and field_matches(expected, text)
+                and (not strict or holds_only(expected, text)))
+
+    if matched is None:
+        return _read(focused) if focused is not None else (None, False)
+    if (expected is None or focused is None or focused is matched
+            or matched.get("password", "") == "true" or _holds(matched)):
+        return _read(matched)
+    result = _read(focused)
+    if strict and not _holds(focused):
+        # Typed characters are in the matched field only: retyping would go
+        # into the focused one.
+        text = matched.get("text", "")
+        if field_matches(expected, text) and not field_matches(expected, result[0]):
+            result = _read(matched)
+            result.stranded = True
+    return result
 
 
 read_focused_field = read_field  # backwards-compatible name
@@ -209,19 +243,27 @@ def holds_only(expected: str, actual: str) -> bool:
     return _without_formatting(expected) == _without_formatting(actual)
 
 
-def verify_field(expected: str, xml_str: str | None = None, target=None) -> dict:
-    """Read the field back. Returns {verified, actual, password}.
+def verify_field(expected: str, xml_str: str | None = None, target=None,
+                 strict: bool = False) -> dict:
+    """Read the field back. Returns {verified, actual, password, stranded}.
+
+    ``strict`` only steers which field is read (see read_field).
 
     verified is True/False, or None when it cannot be read or is a password
     field. Empty ``expected`` (field clear) is not verified (hint text).
     """
     if expected == "":
-        return {"verified": True, "actual": None, "password": False}
-    actual, is_pw = read_field(xml_str, target)
+        return {"verified": True, "actual": None, "password": False, "stranded": False}
+    if target is None:
+        field = read_field(xml_str, target)
+    else:
+        field = read_field(xml_str, target, expected=expected, strict=strict)
+    actual, is_pw = field
+    stranded = getattr(field, "stranded", False)
     if actual is None or is_pw:
-        return {"verified": None, "actual": None, "password": is_pw}
+        return {"verified": None, "actual": None, "password": is_pw, "stranded": False}
     return {"verified": field_matches(expected, actual), "actual": actual,
-            "password": False}
+            "password": False, "stranded": stranded}
 
 
 def enter_text(device, text: str, target=None,
@@ -233,12 +275,16 @@ def enter_text(device, text: str, target=None,
     cleared again (with the re-read) and typed once more.
     """
     path = type_text(device, text) if text else PATH_INPUT_TEXT
-    check = verify_field(text, target=target)
+    check = verify_field(text, target=target, strict=cleared_unverified)
     if check["verified"] is False:
         time.sleep(0.5)
-        check = verify_field(text, target=target)
+        check = verify_field(text, target=target, strict=cleared_unverified)
     if (cleared_unverified and check["actual"] is not None
             and not (check["verified"] and holds_only(text, check["actual"]))):
+        if check["stranded"]:
+            raise TextEntryError(
+                f"the field holds {check['actual']!r}, which may include old text, "
+                f"and the focus has moved on, so {text!r} was not typed again")
         from . import device as dev
         dev.clear_focused_edittext(device, current=check["actual"])
         return enter_text(device, text, target=target)
