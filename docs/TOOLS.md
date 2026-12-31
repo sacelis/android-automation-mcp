@@ -172,6 +172,11 @@ it is fresh:
   on its own (the app navigated, an animation finished late, a notification arrived).
 - Every interaction invalidates the cache, so the "after" of one action is the
   "before" of the next, and never older than the TTL.
+- `tap_text` and `tap_any` use the tree they just dumped to find the label as the
+  "before", which is newer than any cached one: two dumps per call.
+- `scroll` shares its trees with the diff: two dumps cold, one when the cache is
+  warm. With `container` and a warm cache it dumps a fresh pre-swipe tree (two
+  dumps), so a stale tree cannot distort `contentMoved` or `canScrollMore`.
 
 ## Text entry
 
