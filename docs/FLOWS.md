@@ -285,8 +285,8 @@ failure should pause for the AI instead of ending the run.
    `recovery_context` and a `_recovery_guidance` block. The context holds the
    screen text, `failed_path`, `failed_step_index`, `resume_scope` (`step` or
    `block`) and a server-generated `run_id`.
-2. **Second call.** Send the same `path_or_name` and `inputs`, the
-   `recovery_context` unchanged, and optionally:
+2. **Second call.** Send the same `path_or_name`,
+   `recovery_context: {run_id: "<run_id>"}`, and optionally:
    - `recovery_action`: one device fix, `{action, params}`. Actions:
      `tap`, `scroll_to`, `set_text`, `press_key`, `tap_any`, `swipe`, `wait`,
      `skip` (`recovery.py:475-551`). `skip` resumes at the next step; every
@@ -308,14 +308,14 @@ failure should pause for the AI instead of ending the run.
      "test_patch"`.
 
    In both cases the failure has `resumable: true` and the run is kept: resend
-   the same `recovery_context` with a corrected patch or action. The call still
+   `recovery_context: {run_id}` with a corrected patch or action. The call still
    uses one iteration of the cap.
 3. **Patches apply to this run only.** The flow file is never written. Earlier
    patches are replayed on each resume from the server record.
 4. **Cap.** Each resume uses one iteration. The default is 5. `max_iterations`
    sets it, and the hard maximum is 10 (`recovery.py:253-266`). When the cap is
    reached, the run fails with `recovery iteration cap reached` (`kind:
-   "recovery_cap"`). The record stays exhausted, so resending the same context
+   "recovery_cap"`). The record stays exhausted, so resending the same `run_id`
    fails again.
 5. **Block failures.** A failure inside `use`, `if`, `repeat` or `retry` has
    `resume_scope: "block"`. Resuming re-runs the whole top-level block and lists
@@ -330,9 +330,10 @@ failure should pause for the AI instead of ending the run.
 
 **Where the state lives.** Vars, bound inputs, patches and the iteration count
 are stored in this server's memory only (`recovery.py`, a 256-entry LRU). The
-client sends back only `run_id`. A server restart expires every run, and so does
-a different client or process. A resume with an unknown `run_id` fails with
-`kind: "recovery_run"` and the message says to rerun the flow from the start.
+client sends back only `run_id` (`_recovery_guidance.next_call_args` has it ready
+to send). Sending the whole `recovery_context` also works, but is not needed. A
+server restart expires every run, and so does a different client or process. A
+resume with an unknown `run_id` fails with `kind: "recovery_run"` and the message says to rerun the flow from the start.
 Rerun the flow after any restart. Do not try to resume it.
 
 Example of the loop:
@@ -340,8 +341,8 @@ Example of the loop:
 ```text
 run_flow_with_recovery {path_or_name: checkout_pay, inputs: {...}}
   -> status needs_recovery, recovery_context.run_id = R, failed_step_index = 6
-run_flow_with_recovery {path_or_name: checkout_pay, inputs: {...},
-                        recovery_context: <unchanged>,
+run_flow_with_recovery {path_or_name: checkout_pay,
+                        recovery_context: {run_id: R},
                         recovery_action: {action: "scroll_to", params: {label: "Pay"}}}
   -> status passed_after_recovery  (recovery_actions and skipped_steps list what happened)
 ```
@@ -366,8 +367,8 @@ with both keys added (the shipped file does not have them):
 
 Run it with `run_flow_with_recovery` and `{"path_or_name": "examples/flows/settings_wifi_toggle.yaml", "inputs": {"restore": false}}`.
 If the Wi-Fi label does not match, the first call returns `needs_recovery`
-with `goal` and `hint` in `recovery_context`. The agent then resends the call
-with a `recovery_action` or `test_patch` (section 9).
+with `goal` and `hint` in `recovery_context`. The agent then resumes (section 9)
+with a `recovery_action` or `test_patch`.
 
 ## 9b. Animations: what can be checked
 
@@ -580,8 +581,8 @@ warning is a reminder, not an error.
 **Recovery in a suite.** A suite is a flow whose steps are all `use`. With
 `recovery` on, a failed piece pauses the run (`needs_recovery`) at the failed step
 inside it. The run's `recovery_context` has `failed_step_index` (the suite step, which
-is the piece) and `failed_step_path` (`[suite step, piece step]`). Resume with that
-context, unchanged:
+is the piece) and `failed_step_path` (`[suite step, piece step]`). Resume with
+`recovery_context: {run_id}`:
 
 - `recovery_action` (or none) applies to the failed step of the piece. `skip` moves
   past that step inside the piece. The piece's own vars, inputs and recovery

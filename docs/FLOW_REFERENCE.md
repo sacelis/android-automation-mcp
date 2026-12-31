@@ -282,12 +282,13 @@ Trust model: the threat is a runaway AI loop, not a hostile client. Resumable st
 lives in a **server-side run record** (uuid `run_id`, vars, bound inputs, cumulative
 patches, history, iteration count) in a bounded in-memory LRU registry (256 runs;
 flooding evicts the oldest, a server restart expires all). The client sends back only
-the `run_id`; vars, patches and counters in a client-sent `recovery_context` are ignored.
+`recovery_context: {run_id}`. A whole `recovery_context` is accepted too; its vars, patches
+and counters are ignored.
 
 1. First call fails a step: `status: needs_recovery`, `recovery_context` (screen info,
    `run_id`, `failed_path`, `resume_scope`, informational `vars`) and `_recovery_guidance`.
    The resumed result carries `resume_from`: the index the call resumed at.
-2. Call again with that `recovery_context` unchanged plus `recovery_action` and/or
+2. Call again with `recovery_context: {run_id}` plus `recovery_action` and/or
    `test_patch`. The run resumes at the failed step with the vars and inputs from the
    server record (the original inputs need not be re-sent). Resuming without a valid
    `run_id` (also plain `run_flow` with only `resume_from`), with an expired one, or one
@@ -303,7 +304,7 @@ the `run_id`; vars, patches and counters in a client-sent `recovery_context` are
 5. **Iteration cap** (default 5, hard max 10, set by the first call's `max_iterations`):
    each resume increments the record's counter. Past the cap the run is `failed`, error
    `recovery iteration cap reached`, and the record stays exhausted: re-sending the same
-   context fails again.
+   `run_id` fails again.
 6. A failure inside a piece of a suite has `resume_scope: "piece_step"`: resume starts at the failed step of that piece (`failed_step_path`). Other failures inside a `use`/`if`/`repeat`/`retry` block have `resume_scope: "block"`:
    resume re-runs the whole top-level block (inner loop state is not resumable). The
    re-run is listed in `rerun_blocks` and counts as recovery. `skip` skips the whole block.

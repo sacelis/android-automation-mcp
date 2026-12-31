@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Resuming a paused run needs only `recovery_context: {run_id}` (#35): the schemas, `_recovery_guidance` (which now carries it ready to send, without repeating `inputs` or `max_iterations`) and the docs no longer ask for the whole context back. Sending the whole context still works.
 - `set_text` is faster (#35): it dumps once for the label lookup and reuses that tree to clear, sends the deletes in one command (chunks of 50), and checks for leftover text in the same read-back that verifies what was typed. If leftovers cannot be ruled out (anything but case or number formatting differs), the field is cleared, re-read and typed again. Password fields, empty and non-ASCII text are still re-read right after clearing. If the field at the target's old bounds does not hold the text (the form moved), the focused field is read from the same dump.
 - The device liveness check runs once per tool call (again after a failed shell command or 10 s), and the viewport is reused for at most 1 s within a call, dropped by any command that could change it (#35). A device lost mid-call is reported as `DEVICE_OFFLINE`.
 - Fix: scroll swipes are clamped to the real screen size, not 1080x1920, so taller and landscape screens get full-length swipes (#35).

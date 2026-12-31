@@ -362,8 +362,8 @@ def run_flow(
                 and prefailure.get("kind") in ("test_patch", "recovery_action"))
     if keep_run:
         prefailure["resumable"] = True
-        prefailure["cause"] += ("; the run is still resumable: resend the same "
-                                "recovery_context with a corrected test_patch/recovery_action")
+        prefailure["cause"] += ("; the run is still resumable: resend "
+                                "recovery_context {run_id} with a corrected test_patch/recovery_action")
     if prefailure is not None:
         result.failure = prefailure
         result.error = prefailure["cause"]
