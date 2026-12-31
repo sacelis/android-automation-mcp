@@ -20,6 +20,14 @@ Reference material lives elsewhere, so this guide links rather than repeats it:
 | `run_flow` | A committed YAML file you parameterise and re-run. |
 | `run_flow_with_recovery` | The same flow, when you want the AI to step in on a failure. |
 
+`act` steps fail fast: no derived [fallbacks](FLOW_REFERENCE.md#self-healing), so a
+missing label is reported at once with the current screen. To opt in, set
+`self_heal: true` on the step (nested steps each need their own), declare
+`fallbacks`, or use a `scroll_to` step. Flows run by `run_flow`, including ones an
+`act` step calls with `use`, keep self-healing. A label tap already settles 0.8 s,
+so no `wait` is needed after it; use `wait_until` for slow content. Coordinate taps
+do not settle.
+
 ## 2. Write, validate, run
 
 1. Scaffold (optional): `new_flow` with `name` writes a skeleton to

@@ -63,7 +63,7 @@ device. It does not interpret images.
 | `set_text` | Clear the field, type, dismiss the keyboard. `label=` focuses that field first. ASCII only. |
 | `press_key` | A key by name (`BACK`, `HOME`, `ENTER`, `DELETE`, `TAB`, `SPACE`, `DPAD_*`, `VOLUME_*`, `POWER`, `MENU`) or by numeric keycode. |
 | `input_pin` | Tap a numeric PIN on a 3x4 numpad. |
-| `act` | Run an inline step list in one call; one line per step plus the screen afterwards. Takes the flow steps, including `open_link` (deeplinks) and `assert_log`. See [FLOWS.md](FLOWS.md). |
+| `act` | Run an inline step list in one call; one line per step plus the screen afterwards. Takes the flow steps, including `open_link` (deeplinks) and `assert_log`. A missing label fails at once (`self_heal: true` on a step scrolls for it); a failed step returns the screen even with `return_screen: none`. See [FLOWS.md](FLOWS.md). |
 
 `tap_text`, `tap_any`, `set_text` and `scroll_to_text` take an optional `index` to
 choose one of several matches: `"first"`, `"last"`, or a 1-based number (`-1` is the

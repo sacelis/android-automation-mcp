@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `act` steps fail fast (#35): a label that is not found no longer triggers derived fallbacks (up to 8 scrolls and back). `self_heal: true` on a step, explicit `fallbacks`, or a `scroll_to` step opt in; this also drops the 0.5 s retry of `assert`/`wait_until`/`scroll_to` in `act`. `run_flow` is unchanged.
+- `act` returns the screen when a step fails, even with `return_screen: none`, and reuses the failed tap lookup's tree instead of dumping again (#35).
+- The `act` schema and examples show `wait_until` instead of a `wait` after each tap (#35).
 - Docs: new section 9b in `docs/FLOWS.md` on what can be checked for animations (no animation assertion; use `assert_log` for app log lines, screen recording by hand, and not `gfxinfo` for gating) (#25).
 - Added optional `index` to choose one of several label matches (flow steps tap, long_press, set_text, scroll_to, capture, tap_any; `act` inline steps; tools tap_text, tap_any, set_text, scroll_to_text; recovery fallbacks). Ambiguity errors now suggest index. (#30)
 - Fix (#31): `pinch` touches land where asked. The virtual touchscreen was sized from the app area but Android maps it onto the whole display, so y was stretched. It now uses the display size (including a `wm size` override) and converts screen coordinates for rotated displays.
