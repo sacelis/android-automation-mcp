@@ -48,6 +48,8 @@ dependencies = [
 # Image-only features: annotation overlays, long screenshots, pixel diff.
 # The server runs without these (they degrade to text/raw screenshots).
 images = ["Pillow>=10.0.0"]
+# Faster view-tree reads with ANDROID_AUTOMATION_UI_BACKEND=server.
+server = ["uiautomator2>=3.17.0,<3.18"]
 
 [project.scripts]
 android-automation = "android_automation.cli:main"

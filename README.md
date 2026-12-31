@@ -27,6 +27,7 @@ cd android-automation-mcp
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e .            # or: pip install -e '.[images]' for the Pillow features
+                            # '.[server]' adds the faster UI server backend
 ```
 
 Check that it starts (it speaks MCP over stdio and waits for a client, so stop it
@@ -194,6 +195,7 @@ DEVICE_LEASE_TTL: 300
 | `ANDROID_AUTOMATION_TOOL_PROFILE` | `full` | `full` or `lean` advertised tool surface. |
 | `ANDROID_SERIAL` | auto-detect | Always target this device. Leave unset to auto-detect and use `select_device`. `EMULATOR_SERIAL` is an older alias. |
 | `ANDROID_AUTOMATION_PIN_DEVICE` | unset | Hard-pin this server process to one serial (one server per device). |
+| `ANDROID_AUTOMATION_UI_BACKEND` | `dump` | How the view tree is read: `dump` (`uiautomator dump`) or `server` (faster; needs the `server` extra and opens a port on the device). Read [docs/DEVICES.md](docs/DEVICES.md#ui-server-backend-optional) first. |
 | `ADB_SERVER_HOST` / `ADB_SERVER_PORT` | `localhost` / `5037` | ADB server address. |
 | `ANDROID_HOME` / `ANDROID_SDK_ROOT` | unset | SDK location, for `aapt`/`aapt2`. |
 | `SCREENSHOT_DIR` | `/tmp/screenshots` | Where screenshots and the server log (`android_automation.log`) are written. |

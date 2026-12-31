@@ -161,6 +161,59 @@ serial, `select_device` cannot switch it, and a call naming another device is re
 (`PINNED_MISMATCH`) with a pointer to the instance that owns it. With no pin and no
 other routing, single-device setups behave as if none of this existed.
 
+## UI server backend (optional)
+
+By default every screen read runs `uiautomator dump` (about 2 s). The `server`
+backend keeps the [uiautomator2](https://github.com/openatx/uiautomator2) server
+running on the device and reads from it instead. Enable it with:
+
+```bash
+pip install -e '.[server]'
+export ANDROID_AUTOMATION_UI_BACKEND=server   # or set it in the config file
+```
+
+Only the view tree comes from the server. Taps, keys and text entry are unchanged.
+An unknown value logs a warning and uses `dump`. So does `server` without the
+extra installed.
+
+**What goes on the device.** `/data/local/tmp/u2.apk` (about 3.7 MB) is pushed and
+run with `app_process`; no app is installed and no setting or keyboard is changed.
+The file and a `/data/local/tmp/u2/` folder stay after the server stops.
+
+**Security.** While it runs, the server listens on TCP port 9008 on **all of the
+device's network interfaces**, without authentication. Anyone who can reach the
+device over the network can read its screen and control it. Do not use this
+backend with a device on an untrusted network.
+
+**Use one backend per device.** While the server runs, Android kills
+`uiautomator dump`, including one run by hand through `adb_shell`. A `dump`
+session then fails with `UiServerConflict`, which names the cause. Instrumentation
+tests that use UiAutomation (Espresso with UI Automator, Appium) and accessibility
+services such as TalkBack can also conflict while it runs. No session ever stops
+another process's server.
+
+**When the server stops.** It is one per device, and it stops when this process
+gives the device up: the lease is released (end of a flow run, `select_device` to
+another device, shutdown), no screen is read for `DEVICE_LEASE_TTL` seconds, or
+the process exits. If the process is killed, the device ends the server itself
+within a few seconds. A process that takes over an expired lease finds the server
+still running and uses it; if the first owner then stops it, the next read starts
+a new one (about 1 s).
+
+**Settled screens.** `uiautomator dump` waits for an idle screen; the server does
+not. A read returns once two dumps 100 ms apart are equal. Up to 2 s after an
+input sent by this server, it also waits until 1 s after that input and for 0.5 s
+without a change. A screen that never holds still is returned as it is after 5 s.
+An app that takes more than about 1 s to react to a tap can still be read before
+it changes, so use `wait_for_element` or `wait_until` for slow content.
+
+Measured on an API 34 emulator: about 0.3 s for a read on a still screen, and
+right after an input 1.0-1.4 s with animations off or 1.2-2.2 s with the default
+animation scales, against about 2.1 s with `dump`.
+
+**Failures.** A failed read restarts the server once. If it still fails, or cannot
+start, the old dump is used and the server is left alone for 60 s.
+
 ## Working with several devices from one session
 
 ```text
