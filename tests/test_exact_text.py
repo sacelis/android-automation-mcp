@@ -241,7 +241,7 @@ def _recovery(monkeypatch, d):
     field = type("R", (), dict(found=True, unreadable=False, x=1, y=1, bounds="b", rid=""))()
     monkeypatch.setattr(resolver, "resolve_text_field", lambda *a, **k: field)
     monkeypatch.setattr(devmod, "get_device", lambda: d)
-    monkeypatch.setattr(devmod, "clear_focused_edittext", lambda x: None)
+    monkeypatch.setattr(devmod, "clear_focused_edittext", lambda x, **kw: None)
     monkeypatch.setattr(te.time, "sleep", lambda s: None)
     return recovery
 
@@ -268,7 +268,7 @@ def test_recovery_set_text_mismatch_fails_and_ok_on_match(monkeypatch):
 def _tool(monkeypatch, d):
     from android_automation import tools
     monkeypatch.setattr(tools.dev, "get_device", lambda: d)
-    monkeypatch.setattr(tools.dev, "clear_focused_edittext", lambda x: None)
+    monkeypatch.setattr(tools.dev, "clear_focused_edittext", lambda x, **kw: None)
     monkeypatch.setattr(tools.dev, "hide_keyboard", lambda x: {"hidden": True, "method": "back"})
     monkeypatch.setattr(te.time, "sleep", lambda s: None)
     monkeypatch.setattr(tools.time, "sleep", lambda s: None)

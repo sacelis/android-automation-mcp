@@ -29,7 +29,7 @@ from mcp.types import Tool
 from . import config
 from . import device as dev
 from . import errors
-from .device_errors import DeviceUnreachable
+from .device_errors import DeviceUnreachable, is_device_unreachable
 from . import payload
 from . import session_scope
 from . import tools
@@ -1048,12 +1048,23 @@ def _destructive_action(name: str, arguments: dict) -> str:
 _FLOW_RUN_TOOLS = frozenset({"run_flow", "run_flow_with_recovery"})
 
 
+def _offline_reply(exc: BaseException) -> list:
+    err = errors.get_error("DEVICE_OFFLINE")
+    return [{"type": "text", "text": to_json({
+        "code": err.code,
+        "message": str(exc),
+        "remediation": err.remediation,
+        "context": {"exception_type": type(exc).__name__},
+    })}]
+
+
 @server.call_tool()
 async def call_tool(name: str, arguments: dict):
     """Dispatch tool calls to registered handlers."""
     started = time.time()
     route_token = None
     scope_token = session_scope.begin_call(_caller_session_key())
+    cache_token = dev.begin_call_cache()
     try:
         # Per-call device routing: a `serial` argument aims this whole
         # call — handler, auto-wake, nested flow/test steps — at that device,
@@ -1141,14 +1152,12 @@ async def call_tool(name: str, arguments: dict):
         })}], started)
     except DeviceUnreachable as exc:
         _log("WARN", f"Tool '{name}' device unreachable: {exc}")
-        err = errors.get_error("DEVICE_OFFLINE")
-        return _finalize_payload(name, [{"type": "text", "text": to_json({
-            "code": err.code,
-            "message": str(exc),
-            "remediation": err.remediation,
-            "context": {"exception_type": type(exc).__name__},
-        })}], started)
+        return _finalize_payload(name, _offline_reply(exc), started)
     except Exception as exc:
+        if is_device_unreachable(exc):
+            # A device lost mid-call fails on the command itself (#35).
+            _log("WARN", f"Tool '{name}' device unreachable: {exc}")
+            return _finalize_payload(name, _offline_reply(exc), started)
         activity = dev.cached_activity()
         _log("ERROR", f"Tool '{name}' failed: {type(exc).__name__}: {exc} [activity={activity}]")
         return _finalize_payload(name, [{"type": "text", "text": to_json({
@@ -1161,6 +1170,7 @@ async def call_tool(name: str, arguments: dict):
         if route_token is not None:
             dev.reset_route_serial(route_token)
         session_scope.end_call(scope_token)
+        dev.end_call_cache(cache_token)
 
 
 # ── Entry point ──────────────────────────────────────────────────────────

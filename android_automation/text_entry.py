@@ -14,6 +14,7 @@ type ASCII, so:
 from __future__ import annotations
 
 import base64
+import re
 import unicodedata
 import shlex
 import time
@@ -190,6 +191,24 @@ def field_matches(expected: str, actual: str) -> bool:
     return all(ch in it for ch in exp)
 
 
+def _without_formatting(value: str) -> str:
+    """``value`` without the formatting apps add to numbers: a leading currency
+    symbol and separators between digits."""
+    s = unicodedata.normalize("NFC", value).casefold()
+    while s and (s[0].isspace() or unicodedata.category(s[0]) == "Sc"):
+        s = s[1:]
+    return re.sub(r"(?<=\d)[^\w]+(?=\d)", "", s)
+
+
+def holds_only(expected: str, actual: str) -> bool:
+    """True if the field holds the typed text and nothing left from before.
+
+    Stricter than ``field_matches``, which lets extra characters through: here
+    only case and number formatting may differ.
+    """
+    return _without_formatting(expected) == _without_formatting(actual)
+
+
 def verify_field(expected: str, xml_str: str | None = None, target=None) -> dict:
     """Read the field back. Returns {verified, actual, password}.
 
@@ -205,13 +224,24 @@ def verify_field(expected: str, xml_str: str | None = None, target=None) -> dict
             "password": False}
 
 
-def enter_text(device, text: str, target=None) -> dict:
-    """Type exactly and verify. Raises UnicodeEntryUnavailable / TextEntryError."""
+def enter_text(device, text: str, target=None,
+               cleared_unverified: bool = False) -> dict:
+    """Type exactly and verify. Raises UnicodeEntryUnavailable / TextEntryError.
+
+    ``cleared_unverified``: old text was deleted without being re-read, so the
+    read-back also has to rule out leftovers. If it cannot, the field is
+    cleared again (with the re-read) and typed once more.
+    """
     path = type_text(device, text) if text else PATH_INPUT_TEXT
     check = verify_field(text, target=target)
     if check["verified"] is False:
         time.sleep(0.5)
         check = verify_field(text, target=target)
+    if (cleared_unverified and check["actual"] is not None
+            and not (check["verified"] and holds_only(text, check["actual"]))):
+        from . import device as dev
+        dev.clear_focused_edittext(device, current=check["actual"])
+        return enter_text(device, text, target=target)
     if check["verified"] is False:
         raise TextEntryError(
             f"text mismatch after typing: expected {text!r} but the field holds "

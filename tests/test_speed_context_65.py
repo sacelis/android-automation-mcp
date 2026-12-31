@@ -30,7 +30,8 @@ class FakeDevice:
         return ""
 
     def keyevents(self) -> int:
-        return sum(1 for c in self.commands if c == "input keyevent 67")
+        return sum(c.split().count("67") for c in self.commands
+                   if c.startswith("input keyevent "))
 
 
 def _list_screen(n_items: int) -> str:
@@ -330,15 +331,16 @@ def test_flow_set_text_passes_its_lookup_tree_to_the_clear(monkeypatch):
     monkeypatch.setattr(actions, "_device", lambda: device)
     monkeypatch.setattr(actions.time, "sleep", lambda *_: None)
     monkeypatch.setattr(actions.te, "enter_text",
-                        lambda dvc, value, target=None: {"path": "input_text", "verified": True,
-                                                         "note": ""})
+                        lambda dvc, value, **kw: {"path": "input_text", "verified": True,
+                                                  "note": ""})
 
     out = actions._set_text("exact:Email", "a@b.c", hide_keyboard=False)
 
     assert out["verified"] is True
     assert device.keyevents() == len("old") + 1
-    # Lookup dump, then only the residue check: the clear reuses the lookup tree.
-    assert calls[0] == 2
+    # Only the lookup dump: the clear reuses its tree, and leftovers are left to
+    # the read-back after typing (faked here).
+    assert calls[0] == 1
 
 
 # ── 7. keyboard polling passes the device into the window lookup ─────────

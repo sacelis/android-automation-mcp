@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `set_text` is faster (#35): it dumps once for the label lookup and reuses that tree to clear, sends the deletes in one command (chunks of 50), and checks for leftover text in the same read-back that verifies what was typed. If leftovers cannot be ruled out (anything but case or number formatting differs), the field is cleared, re-read and typed again. Password fields, empty and non-ASCII text are still re-read right after clearing.
+- The device liveness check runs once per tool call (again after a failed shell command or 10 s), and the viewport is reused for at most 1 s within a call, dropped by any command that could change it (#35). A device lost mid-call is reported as `DEVICE_OFFLINE`.
+- Fix: scroll swipes are clamped to the real screen size, not 1080x1920, so taller and landscape screens get full-length swipes (#35).
 - Docs: new section 9b in `docs/FLOWS.md` on what can be checked for animations (no animation assertion; use `assert_log` for app log lines, screen recording by hand, and not `gfxinfo` for gating) (#25).
 - Added optional `index` to choose one of several label matches (flow steps tap, long_press, set_text, scroll_to, capture, tap_any; `act` inline steps; tools tap_text, tap_any, set_text, scroll_to_text; recovery fallbacks). Ambiguity errors now suggest index. (#30)
 - Fix (#31): `pinch` touches land where asked. The virtual touchscreen was sized from the app area but Android maps it onto the whole display, so y was stretched. It now uses the display size (including a `wm size` override) and converts screen coordinates for rotated displays.

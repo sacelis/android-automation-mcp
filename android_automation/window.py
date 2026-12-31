@@ -3,12 +3,32 @@ from __future__ import annotations
 import re
 
 from . import config
-from .device import get_device
+from .device import call_cache_get, call_cache_put, get_device
+
+# How long a tool call may reuse a viewport. The app can rotate by itself, so
+# keep it short; our own input and `wm` commands drop it at once (device._watch).
+VIEWPORT_MAX_AGE_S = 1.0
 
 
 def get_viewport() -> dict:
     try:
-        raw = get_device().shell("dumpsys window displays", timeout=config.SHELL_TIMEOUT_DUMPSYS)
+        device = get_device()
+        serial = getattr(device, "serial", None)
+        if serial:
+            cached = call_cache_get("viewport", serial, VIEWPORT_MAX_AGE_S)
+            if cached:
+                return dict(cached)
+        viewport = _read_viewport(device)
+        if serial:
+            call_cache_put("viewport", serial, dict(viewport))
+        return viewport
+    except Exception:
+        return {"x": 0, "y": 0, "w": 1080, "h": 1920}
+
+
+def _read_viewport(device) -> dict:
+    try:
+        raw = device.shell("dumpsys window displays", timeout=config.SHELL_TIMEOUT_DUMPSYS)
         m = re.search(r"mAppBounds=Rect\((\d+),\s*(\d+)\s*-\s*(\d+),\s*(\d+)\)", raw)
         if m:
             return {
@@ -18,12 +38,9 @@ def get_viewport() -> dict:
             }
     except Exception:
         pass
-    try:
-        size_raw = get_device().shell("wm size", timeout=config.SHELL_TIMEOUT_FAST).strip()
-        w_str, h_str = size_raw.split(": ")[-1].split("x")
-        return {"x": 0, "y": 0, "w": int(w_str), "h": int(h_str)}
-    except Exception:
-        return {"x": 0, "y": 0, "w": 1080, "h": 1920}
+    size_raw = device.shell("wm size", timeout=config.SHELL_TIMEOUT_FAST).strip()
+    w_str, h_str = size_raw.split(": ")[-1].split("x")
+    return {"x": 0, "y": 0, "w": int(w_str), "h": int(h_str)}
 
 
 def get_display() -> dict | None:

@@ -496,7 +496,8 @@ def handle_set_text_in(args: dict) -> list:
     index, bad = _parse_index(args)
     if bad:
         return [bad]
-    r = res.resolve_text_field(label, index=index)
+    xml = _lookup_tree()
+    r = res.resolve_text_field(label, xml_str=xml, index=index)
     if not r.found:
         return [TextContent(type="text", text=to_json(_not_found_reply(label, r)))]
     if r.ambiguous:
@@ -507,7 +508,8 @@ def handle_set_text_in(args: dict) -> list:
     time.sleep(0.4)
 
     def _act() -> list:
-        inner = handle_set_text({"text": text, "clear_text": True, "hide_keyboard": True})
+        inner = handle_set_text({"text": text, "clear_text": True, "hide_keyboard": True},
+                                lookup=(xml, r))
         inner_text = inner[0].text
         try:
             inner_data = json.loads(inner_text)
@@ -680,14 +682,26 @@ def handle_tap_and_verify(args: dict) -> list:
     return [TextContent(type="text", text=to_json(report))]
 
 
-def handle_set_text(args: dict) -> list:
+def _lookup_tree() -> str | None:
+    """A tree for a label lookup, or None so the resolver dumps and reports."""
+    try:
+        return vt.get_view_xml()
+    except Exception:
+        return None
+
+
+def handle_set_text(args: dict, lookup: tuple | None = None) -> list:
+    """``lookup`` is (tree, target) when the caller already resolved and
+    focused the field."""
     # label= focuses that field first, folding set_text_in into set_text.
     label = (args.get("label") or "").strip()
     index, bad = _parse_index(args)
     if bad:
         return [bad]
+    xml, target = lookup or (None, None)
     if label:
-        r = res.resolve(label, index=index)
+        xml = _lookup_tree()
+        r = res.resolve(label, xml_str=xml, index=index)
         if not r.found:
             return [TextContent(type="text", text=to_json(_not_found_reply(label, r)))]
         if r.ambiguous:
@@ -695,6 +709,7 @@ def handle_set_text(args: dict) -> list:
                 label, r, message="Multiple matches — pass index, a more specific label, or tap(x, y) first.")))]
         dev.get_device().shell(f"input tap {r.x} {r.y}", timeout=config.SHELL_TIMEOUT_FAST)
         time.sleep(0.2)
+        target = r
 
     text = args["text"]
     do_clear = args.get("clear_text", True)
@@ -702,8 +717,13 @@ def handle_set_text(args: dict) -> list:
     device = dev.get_device()
     steps = []
 
+    cleared_unverified = False
     if do_clear:
-        dev.clear_focused_edittext(device)
+        # As in flows/actions._set_text: leftovers are looked for after typing.
+        reread = not text or bool(te.non_ascii_chars(text))
+        old = dev.clear_focused_edittext(
+            device, xml=xml, bounds=getattr(target, "bounds", None), verify=reread)
+        cleared_unverified = bool(old) and not reread
         steps.append("cleared")
 
     try:
@@ -715,7 +735,8 @@ def handle_set_text(args: dict) -> list:
 
     def _act() -> list:
         try:
-            res_ = te.enter_text(device, text)
+            res_ = te.enter_text(device, text, target=target,
+                                 cleared_unverified=cleared_unverified)
         except te.TextEntryError as e:
             return [TextContent(type="text", text=to_json({
                 "status": "error", "message": str(e), "text": text, "steps": steps}))]

@@ -765,16 +765,97 @@ def _is_tcp_serial(serial: str) -> bool:
     return bool(re.match(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d+$", serial))
 
 
+# ── Per-tool-call device reads (#35) ────────────────────────────────────────
+# One tool call asks for the device many times. Inside a `call_scope` the
+# liveness check and the viewport are remembered per serial; outside one
+# nothing is. The scope is a ContextVar, so calls never share it, and flow step
+# threads that copy the context see the call's own.
+LIVENESS_RECHECK_S = 10.0  # long calls (flows, waits) ping again after this
+_call_cache: ContextVar[dict | None] = ContextVar("aa_call_cache", default=None)
+
+# Shell commands that cannot change the viewport. Anything else drops it.
+_READ_ONLY_CMD = re.compile(
+    r"(echo alive|dumpsys [^;&|\n]*|wm (size|density)|settings get [^;&|\n]*)$")
+
+
+def begin_call_cache():
+    """Start remembering device reads for one tool call; returns the token."""
+    return _call_cache.set({})
+
+
+def end_call_cache(token) -> None:
+    _call_cache.reset(token)
+
+
+@contextmanager
+def call_scope():
+    token = begin_call_cache()
+    try:
+        yield
+    finally:
+        end_call_cache(token)
+
+
+def call_cache_get(kind: str, serial: str, max_age: float):
+    """The value remembered in this call, if younger than `max_age` seconds."""
+    entry = (_call_cache.get() or {}).get((kind, serial))
+    if entry is None or time.monotonic() - entry[0] >= max_age:
+        return None
+    return entry[1]
+
+
+def call_cache_put(kind: str, serial: str, value) -> None:
+    cache = _call_cache.get()
+    if cache is not None:
+        cache[(kind, serial)] = (time.monotonic(), value)
+
+
+def _forget(serial: str | None = None, kind: str | None = None) -> None:
+    cache = _call_cache.get()
+    if cache:
+        for key in [k for k in cache
+                    if (serial is None or k[1] == serial) and (kind is None or k[0] == kind)]:
+            del cache[key]
+
+
+def _watch(serial: str, device):
+    """Make `device.shell` drop what a failure or a command makes doubtful."""
+    shell = getattr(device, "shell", None)
+    if shell is None or getattr(device, "_aa_watched", False) is True:
+        return device
+
+    def watched(cmd, *args, **kwargs):
+        if not _READ_ONLY_CMD.match(str(cmd)):
+            _forget(serial, "viewport")
+        try:
+            return shell(cmd, *args, **kwargs)
+        except Exception:
+            _forget(serial)  # the next get_device() checks the device again
+            raise
+
+    device.shell = watched
+    device._aa_watched = True
+    return device
+
+
 def _cached_alive(serial: str) -> adbutils.AdbDevice | None:
-    """Return the cached handle for `serial` if it still answers, else drop it."""
+    """Return the cached handle for `serial` if it still answers, else drop it.
+
+    Asked once per tool call (and again after LIVENESS_RECHECK_S or a failed
+    shell command).
+    """
     d = _device_cache.get(serial)
     if d is not None:
+        if call_cache_get("alive", serial, LIVENESS_RECHECK_S) is d:
+            return d
         try:
             if d.shell("echo alive", timeout=3).strip():
+                call_cache_put("alive", serial, d)
                 return d
         except Exception:
             pass
     _device_cache.pop(serial, None)
+    _forget(serial)
     return None
 
 
@@ -1051,6 +1132,7 @@ def reset_device_cache(serial: str | None = None) -> None:
         _device_cache.pop(serial, None)
     else:
         _device_cache.clear()
+    _forget(serial or None)
 
 
 def get_device(serial: str | None = None) -> adbutils.AdbDevice:
@@ -1082,7 +1164,8 @@ def get_device(serial: str | None = None) -> adbutils.AdbDevice:
         # Only an explicit default-path choice may update the process default.
         # A routed call must not steer another session's device, and an
         # auto-detected device is never persisted (#49): bare calls re-detect.
-        device = ensure_device(target, set_default=not (routed or auto_detected))
+        device = _watch(target, ensure_device(
+            target, set_default=not (routed or auto_detected)))
     except Exception:
         # Don't hold the lease if we can't actually connect.
         release_lease(target)
@@ -1433,8 +1516,19 @@ def normalize_ascii_text(text: str) -> tuple[str, dict]:
     return safe, {"changed": safe != text, "removed": removed, "notes": notes}
 
 
+# Keycodes per `input keyevent` command when deleting a field's text.
+DELETE_CHUNK = 50
+
+
+def _delete_chars(device, count: int) -> None:
+    for start in range(0, count, DELETE_CHUNK):
+        keys = " ".join(["67"] * min(DELETE_CHUNK, count - start))
+        device.shell(f"input keyevent {keys}", timeout=config.SHELL_TIMEOUT_NORMAL)
+
+
 def clear_focused_edittext(device: adbutils.AdbDevice | None = None, use_move_end: bool = True,
-                           xml: str | None = None, bounds: str | None = None) -> str | None:
+                           xml: str | None = None, bounds: str | None = None,
+                           verify: bool = True, current: str | None = None) -> str | None:
     """Clear the currently focused EditText field.
 
     Handles the case where the cursor does NOT land at the end when the field
@@ -1445,6 +1539,11 @@ def clear_focused_edittext(device: adbutils.AdbDevice | None = None, use_move_en
     ``xml`` and ``bounds`` (optional) let the caller pass a tree taken before
     the field was focused: the EditText at ``bounds`` is read from that tree,
     which saves a dump. If it is not there, the tree is dumped as before.
+    ``current`` is the field's text when the caller has just read it.
+
+    ``verify=False`` skips the re-read; the caller must then check for residue
+    itself (``text_entry.enter_text(cleared_unverified=True)``). A password
+    field is always re-read, since its content cannot be checked later.
 
     Returns the cleared text, or None if no focused EditText was found.
     """
@@ -1453,14 +1552,17 @@ def clear_focused_edittext(device: adbutils.AdbDevice | None = None, use_move_en
     from .view_tree import get_view_xml
     import xml.etree.ElementTree as ET
 
-    def _focused_text() -> str:
+    def _field(node) -> tuple[str, bool]:
+        return node.get("text", ""), node.get("password", "") == "true"
+
+    def _focused_field() -> tuple[str, bool]:
         root = ET.fromstring(get_view_xml())
         for el in root.iter():
             if el.get("focused", "") == "true" and el.get("class", "").endswith("EditText"):
-                return el.get("text", "")
-        return ""
+                return _field(el)
+        return "", False
 
-    def _text_at_bounds(tree: str) -> str | None:
+    def _field_at_bounds(tree: str) -> tuple[str, bool] | None:
         want = (bounds or "").replace(" ", "")
         try:
             nodes = ET.fromstring(tree).iter()
@@ -1469,39 +1571,43 @@ def clear_focused_edittext(device: adbutils.AdbDevice | None = None, use_move_en
         for el in nodes:
             if (el.get("class", "") or "").endswith("EditText") \
                     and el.get("bounds", "").replace(" ", "") == want:
-                return el.get("text", "")
+                return _field(el)
         return None
 
+    deleting = None
     try:
-        current = None
-        if xml is not None and bounds:
-            current = _text_at_bounds(xml)
+        is_password = False
         if current is None:
-            current = _focused_text()
+            found = None
+            if xml is not None and bounds:
+                found = _field_at_bounds(xml)
+            if found is None:
+                found = _focused_field()
+            current, is_password = found
         if not current:
             return current or None
+        deleting = current
         if use_move_end:
             device.shell("input keyevent 123", timeout=config.SHELL_TIMEOUT_FAST)
             time.sleep(0.1)
         # Delete one char more than the reported length to cover the
         # cursor-jump-left case, then verify and top up as needed.
-        for _ in range(len(current) + 1):
-            device.shell("input keyevent 67", timeout=config.SHELL_TIMEOUT_FAST)
-            time.sleep(0.03)
+        _delete_chars(device, len(current) + 1)
         time.sleep(0.2)
+        if not (verify or is_password):
+            return current
         # Verification loop — re-read the field and delete any residue.
         for _ in range(3):
-            residue = _focused_text()
+            residue, _pw = _focused_field()
             if not residue:
                 break
-            for _ in range(len(residue) + 1):
-                device.shell("input keyevent 67", timeout=config.SHELL_TIMEOUT_FAST)
-                time.sleep(0.03)
+            _delete_chars(device, len(residue) + 1)
             time.sleep(0.2)
         return current
     except Exception:
         pass
-    return None
+    # An unverified clear that failed part way still has to be checked.
+    return None if verify else deleting
 
 
 # ══════════════════════════════════════════════════════════════════════════════

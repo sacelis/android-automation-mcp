@@ -176,6 +176,10 @@ back (`text_entry.py` `enter_text`, `verify_field`).
   subsequence after NFC normalisation, with whitespace removed from the expected
   value only. `12345` matches `$12.345`. Extra characters in the field are
   allowed, so `12345` also matches `1a2b3c4d5`. Keep test data simple.
+- **Leftovers are ruled out.** After clearing old text, anything that differs
+  beyond case and number formatting (a leading currency symbol, separators
+  between digits) makes the step clear the field again, re-read it and retype
+  once. The tolerant check above then decides.
 - **Password fields** are typed but not verified; the step passes with a note.
 - **Empty `value`** clears the field and is not verified.
 - **Use ASCII test data.** Non-ASCII typing (ñ, accents, emoji) is not
