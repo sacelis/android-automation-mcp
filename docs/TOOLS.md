@@ -142,6 +142,14 @@ keep working. The environment variable works with every client. Some clients
 (opencode, for instance) also let you disable individual tools per agent; tools
 are exposed as `<server-name>_<tool>`, for example `android-automation_run_flow`.
 
+## Screen reads
+
+Tools that read the screen use `uiautomator dump`, or the optional uiautomator2
+server with `ANDROID_AUTOMATION_UI_BACKEND=server`
+([DEVICES.md](DEVICES.md#ui-server-backend-optional)). Results have the same
+format with both. The server can leave out a few off-screen or status bar nodes,
+so element totals and tree node ids can differ.
+
 ## Payload budget
 
 Every tool result lands in the conversation and is re-sent on each later turn,

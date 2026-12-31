@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 from typing import Optional
 
 from . import config
-from .device import get_device
+from .device import get_device, log
 from .device_errors import (
     DeviceUnreachable, is_device_unreachable, is_transient_device_loss)
 from .models import UiNode
@@ -304,8 +304,36 @@ def collapse_xml(root: ET.Element) -> ET.Element:
     return ret if ret is not None else root
 
 
+class UiServerConflict(RuntimeError):
+    """`uiautomator dump` cannot run while a uiautomator2 server holds the device."""
+
+
+_warned_backend = False
+
+
+def _ui_server_running(device) -> bool:
+    """Asked only after a dump was killed: is a uiautomator2 server there?"""
+    try:
+        out = device.shell(
+            "ps -A -o ARGS | grep '^app_process.*[c]om.github.uiautomator2.Console'",
+            timeout=config.SHELL_TIMEOUT_FAST)
+    except Exception:
+        return False
+    return "com.github.uiautomator2.Console" in (out or "")
+
+
 def get_view_xml() -> str:
+    global _warned_backend
     device = get_device()
+    if config.UI_BACKEND == "server":
+        from . import ui_server
+        xml = ui_server.dump(device)
+        if xml is not None:
+            return xml
+    elif config.UI_BACKEND != "dump" and not _warned_backend:
+        _warned_backend = True
+        log("WARNING", f"Unknown ANDROID_AUTOMATION_UI_BACKEND "
+            f"'{config.UI_BACKEND}' (expected 'dump' or 'server'); using dump")
     max_attempts = 3
     errors: list[str] = []  # one entry per failed attempt, with the adb/uiautomator text
     last_exc: BaseException | None = None
@@ -325,10 +353,21 @@ def get_view_xml() -> str:
             xml_start = result.find("<?xml") if result else -1
             if xml_start >= 0:
                 return result[xml_start:]
+            if (result and re.search(r"(?m)^Killed\b", result)
+                    and _ui_server_running(device)):
+                raise UiServerConflict(
+                    f"uiautomator dump was killed because a uiautomator2 server is running "
+                    f"on {device.serial}: another session using "
+                    "ANDROID_AUTOMATION_UI_BACKEND=server, or one left over. Fix: use the "
+                    "same backend in every session sharing this device, or release the "
+                    "device in the other session, then retry. If no session owns it: "
+                    f"adb -s {device.serial} shell pkill -f com.github.uiautomator2.Console")
             errors.append(
                 f"attempt {attempt + 1}: empty or non-XML result: "
                 f"{result[:120] if result else '(empty)'}"
             )
+        except UiServerConflict:
+            raise
         except Exception as exc:
             if (is_transient_device_loss(exc) and transient_retries < 2):
                 # A reconnecting device can report offline for a moment (#44).

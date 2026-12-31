@@ -306,6 +306,11 @@ def _note_acquired(serial: str) -> None:
 
 def release_lease(serial: str, unconditionally: bool = False):
     """Release our lease on a device so queued sessions can acquire it."""
+    # Before the lock goes: the next holder must not find our UI server (#36).
+    # The module is only loaded when the server backend is in use.
+    ui_server = sys.modules.get(f"{__package__}.ui_server")
+    if ui_server is not None:
+        ui_server.stop(serial)
     p = _lease_path(serial)
     try:
         if p.exists():
@@ -832,6 +837,10 @@ def _watch(serial: str, device):
         except Exception:
             _forget(serial)  # the next get_device() checks the device again
             raise
+        finally:
+            if config.UI_BACKEND == "server":  # its reads wait out an input (#36)
+                from . import ui_server
+                ui_server.note_input(serial, cmd)
 
     device.shell = watched
     device._aa_watched = True

@@ -52,6 +52,15 @@ check with:
 
 Requirements are listed in `pyproject.toml`. Python 3.11 or newer is required.
 
+## UiServerConflict: uiautomator dump was killed
+
+A uiautomator2 server is running on the device: another session uses
+`ANDROID_AUTOMATION_UI_BACKEND=server`, or a server was left over. Set the same
+backend in every session that shares the device, or end the other session. If no
+session owns it, stop it with
+`adb -s <serial> shell pkill -f com.github.uiautomator2.Console`. See
+[DEVICES.md](DEVICES.md#ui-server-backend-optional).
+
 ## Pillow features say "requires Pillow"
 
 Pillow is optional. Annotation overlays, long-screenshot stitching, pixel diff and

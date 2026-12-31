@@ -77,6 +77,8 @@ def _compute_config() -> dict:
         "MAX_PAYLOAD_BYTES": _get_int("ANDROID_AUTOMATION_MAX_PAYLOAD_BYTES", 12000),
         "LOG_PAYLOADS": _get_bool("ANDROID_AUTOMATION_LOG_PAYLOADS"),
         "TOOL_PROFILE": _get("ANDROID_AUTOMATION_TOOL_PROFILE", "full").strip().lower(),
+        # How the view tree is read: "dump" (default) or "server" (ui_server.py).
+        "UI_BACKEND": _get("ANDROID_AUTOMATION_UI_BACKEND", "dump").strip().lower() or "dump",
         "DEVICE_LEASES_DIR": Path(_get("DEVICE_LEASES_DIR", str(Path(_get("SCREENSHOT_DIR", "/tmp/screenshots")).parent / ".leases"))),
         "DEVICE_LEASE_TTL": _get_int("DEVICE_LEASE_TTL", 300),
         "DEVICE_QUEUE_WAIT_SECONDS": _get_int("DEVICE_QUEUE_WAIT", 30),
