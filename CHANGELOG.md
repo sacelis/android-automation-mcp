@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Smaller results (#35): a UI diff on a new screen returns the full screen description instead of the added/removed/modified lists (a dialog also lists its named elements); updates are unchanged.
+- Smaller results (#35): `run_flow_with_recovery` and paused `run_flow` results omit empty step fields; a paused result no longer repeats the fallbacks tried (see `prior_attempts`) or an `element` that only repeats `failed_label`.
 - Docs: new section 9b in `docs/FLOWS.md` on what can be checked for animations (no animation assertion; use `assert_log` for app log lines, screen recording by hand, and not `gfxinfo` for gating) (#25).
 - Added optional `index` to choose one of several label matches (flow steps tap, long_press, set_text, scroll_to, capture, tap_any; `act` inline steps; tools tap_text, tap_any, set_text, scroll_to_text; recovery fallbacks). Ambiguity errors now suggest index. (#30)
 - Fix (#31): `pinch` touches land where asked. The virtual touchscreen was sized from the app area but Android maps it onto the whole display, so y was stretched. It now uses the display size (including a `wm size` override) and converts screen coordinates for rotated displays.

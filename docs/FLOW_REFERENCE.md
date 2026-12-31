@@ -246,6 +246,8 @@ placed inside, validation rejects the flow (`validate_flow` errors, `run_flow` r
 `run_flow` returns a per-step report with status, elapsed, captures, and nested
 children for control-flow blocks. Artifacts (screenshots) go to
 `~/.android-automation/artifacts/<flow>_<ts>/` unless `artifacts_dir` given.
+`run_flow_with_recovery`, and `run_flow` when it returns `needs_recovery`, leave
+out a step's `name`, `captures`, `children` and `fallbacks_tried` when empty.
 
 ## Outcome model (`run_flow` result)
 
@@ -346,6 +348,9 @@ failed. With no explicit `fallbacks:`, the defaults are derived from the action:
   screen set `self_heal: false` (then no derived fallback runs at all).
 - `recovery_action: {action: skip}` + `resume_from: N` resumes at `N+1` in both
   the flow engine. The skipped step is reported as `skipped`.
+- A paused result carries each fact once: `prior_attempts` is the list of fallbacks
+  tried (the failed step and the context do not repeat it), and `element` is left
+  out when it only repeats `failed_label`.
 - The flow recovery context is text-first: `error`, `ui_tree`, `current_activity`,
   `screen_description`, `failed_action`/`failed_label`, `failed_step_index`,
   `step_goal`, `step_hint`, `element`, `remaining_steps`, and `prior_attempts`

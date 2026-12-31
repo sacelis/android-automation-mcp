@@ -15,7 +15,11 @@ device (see [DEVICES.md](DEVICES.md)).
    diff (added, removed and modified nodes, dialog and activity transitions, and
    whether it is a `new screen` or an `update`)
    by default, so a follow-up tree read is rarely needed. Pass `diff: false` to get
-   only a one-line result.
+   only a one-line result. On a `new screen` the node lists are left out: the diff
+   carries the whole screen description instead, plus the screen, activity and
+   dialog lines and the element counts. A dialog that fills the new screen also
+   lists its named elements (up to 30). An `update` keeps the added, removed and
+   modified lists.
 
 Take a `screenshot` only when you need pixels (WebViews, canvases, games); the
 tree and the description are cheaper and more precise. The server only controls the

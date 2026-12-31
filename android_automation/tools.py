@@ -2516,6 +2516,45 @@ def _load_flow_or_invalid(target: str):
             "error": str(exc), "errors": []}))]
 
 
+# Step fields that say nothing when empty.
+_EMPTY_STEP_FIELDS = ("name", "captures", "children", "fallbacks_tried")
+
+
+def _compact_steps(steps: list) -> list:
+    out = []
+    for step in steps:
+        step = {k: v for k, v in step.items() if v or k not in _EMPTY_STEP_FIELDS}
+        if "children" in step:
+            step["children"] = _compact_steps(step["children"])
+        out.append(step)
+    return out
+
+
+def _compact_flow_report(report: dict) -> dict:
+    """Drop empty step fields and, on a paused run, repeated recovery data.
+
+    ``prior_attempts`` already lists the fallbacks tried, and an ``element`` built
+    from the failed label repeats ``failed_label``. Nothing here is read back on
+    resume (only ``run_id`` and ``failed_step_index`` are).
+    """
+    report["steps"] = _compact_steps(report.get("steps") or [])
+    rc = report.get("recovery_context")
+    if report.get("status") != "needs_recovery" or not rc:
+        return report
+    rc = dict(rc)
+    label = rc.get("failed_label")
+    if rc.get("element") == {"label": label, "search_type": "text", "search_value": label}:
+        del rc["element"]
+    tried = rc.get("fallbacks_tried")
+    if rc.get("prior_attempts") == [{"kind": "fallback", "result": t} for t in tried or []]:
+        rc.pop("fallbacks_tried", None)
+        for step in report["steps"]:
+            if step.get("fallbacks_tried") == tried:
+                del step["fallbacks_tried"]
+    report["recovery_context"] = rc
+    return report
+
+
 def handle_run_flow(args: dict) -> list:
     from .flows import run_flow
     target = args.get("path_or_name") or args.get("flow") or ""
@@ -2543,7 +2582,10 @@ def handle_run_flow(args: dict) -> list:
                               max_iterations=args.get("max_iterations"),
                               recovery=bool(args.get("recovery")) or resume_from is not None or bool(run_id),
                               validated=True)
-        return [TextContent(type="text", text=to_json(result.to_dict()))]
+        report = result.to_dict()
+        if report.get("status") == "needs_recovery":
+            report = _compact_flow_report(report)
+        return [TextContent(type="text", text=to_json(report))]
     except Exception as exc:
         return [TextContent(type="text", text=to_json({
             "status": "error", "ok": False, "flow": target, "error": f"{type(exc).__name__}: {exc}"}))]
@@ -2638,7 +2680,7 @@ def handle_run_flow_with_recovery(args: dict) -> list:
                               test_patch=test_patch, recovery=True,
                               run_id=run_id, max_iterations=max_iterations,
                               validated=True)
-        report = result.to_dict()
+        report = _compact_flow_report(result.to_dict())
 
         if report.get("status") == "needs_recovery":
             rc = report.get("recovery_context") or {}
