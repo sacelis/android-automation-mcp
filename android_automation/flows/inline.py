@@ -14,14 +14,18 @@ list readable):
     {"assert": "Total: $5.900"}          {"assert": {"screen_has": "Total"}}
     {"press_key": "BACK"}                {"scroll_to": {"label": "Total"}}
 
-Delays matter more inline than in a file: a UI that animates needs `wait`
-between steps, so `wait` is first-class here.
+No `wait` is needed after a tap by label (it already settles 0.8 s), so chain
+label steps directly. Use `wait_until` only for slow content (network, loading):
+each poll costs a UI dump. Coordinate taps do not settle.
+
+`act` is interactive, so its steps fail fast (see `fail_fast`): a missing label
+reports at once instead of scrolling for it. `assert` keeps its one retry.
 """
 
 from __future__ import annotations
 
 from .models import FlowDef
-from .parser import validate_flow
+from .parser import BLOCK_FIELDS, validate_flow
 
 # Shorthand name -> canonical flow action.
 _ALIASES = {
@@ -67,6 +71,26 @@ def _normalize_step(step: dict) -> dict:
         # Unknown-but-dict values pass through untouched so validate_flow can
         # report them instead of us silently dropping a step.
         out[action] = value
+    return out
+
+
+def fail_fast(steps: list) -> list:
+    """Copies of validated steps with `self_heal: false` wherever it is unset,
+    nested blocks included. `assert` is left alone: its derived fallback is a
+    cheap 0.5 s retry that avoids a false failure after a transition. Saved
+    flows reached through `use` are not touched.
+    """
+    out = []
+    for step in steps:
+        step = dict(step)
+        if "assert" not in step:
+            step.setdefault("self_heal", False)
+        for action, fields in BLOCK_FIELDS.items():
+            cfg = step.get(action)
+            if isinstance(cfg, dict):
+                step[action] = {k: fail_fast(v) if k in fields else v
+                                for k, v in cfg.items()}
+        out.append(step)
     return out
 
 

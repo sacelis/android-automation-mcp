@@ -25,6 +25,8 @@ class FlowContext:
         # The UI tree the last screen condition dumped. Any action clears it; only
         # starts_on reuses it (so A.ends_on -> B.starts_on costs no extra dump).
         self.last_tree: str | None = None
+        # The tree the last step failed on, while nothing has run since.
+        self.failed_tree: str | None = None
         # Label of the step being run ("step 2 (use:login)"), named as a caller.
         self.step_label: str = ""
         # Device time the run started (`assert_log` reads lines from there on).

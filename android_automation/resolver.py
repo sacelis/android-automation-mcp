@@ -43,6 +43,9 @@ class ResolvedElement:
     # True when an `index` was requested but the label has fewer matches on
     # screen. `matches` then holds the count, so callers can stop searching.
     out_of_range: bool = False
+    # The tree a not-found or ambiguous answer was read from, so a failed step
+    # can report that screen without a second dump.
+    tree: str = field(default="", repr=False)
 
 
 class InvalidIndex(ValueError):
@@ -256,7 +259,8 @@ def _resolve_once(query: str, kind: str, xml_str: str | None,
             best_nodes.append(node)
 
     if not best_nodes:
-        return ResolvedElement(found=False, label=query, reason="not_found")
+        return ResolvedElement(found=False, label=query, reason="not_found",
+                               tree=xml_str)
 
     # Resolve each candidate to a tap target (nearest clickable ancestor).
     targets: list[tuple[tuple[int, int, int, int], ET.Element]] = []
@@ -319,6 +323,7 @@ def _resolve_once(query: str, kind: str, xml_str: str | None,
         matches=len(chosen_set),
         ambiguous=ambiguous,
         all_matches=entries,
+        tree=xml_str if ambiguous else "",
     )
 
 

@@ -55,6 +55,14 @@ def _out_of_range(what: str, label: str, index: int, r) -> StepFailed:
                       f"only {r.matches} match(es) on screen")
 
 
+def _failed_on(message: str, r) -> StepFailed:
+    """A lookup failure that keeps the tree it was judged on. Only for failures
+    raised before any input was sent, so that tree is still the last screen read."""
+    exc = StepFailed(message)
+    exc.screen_tree = getattr(r, "tree", "") or None
+    return exc
+
+
 def _tap_label(label: str, settle: bool = True, index=None) -> dict:
     index = res.normalize_index(index)
     r = res.resolve(label, strict=True, index=index)
@@ -62,9 +70,9 @@ def _tap_label(label: str, settle: bool = True, index=None) -> dict:
     if getattr(r, "out_of_range", False):
         raise _out_of_range("tap", label, index, r)
     if not r.found:
-        raise StepFailed(f"tap: '{label}' not found ({r.reason})")
+        raise _failed_on(f"tap: '{label}' not found ({r.reason})", r)
     if r.ambiguous:
-        raise StepFailed(f"tap: '{label}' ambiguous ({r.matches} matches) — {res.ambiguity_hint(r)}")
+        raise _failed_on(f"tap: '{label}' ambiguous ({r.matches} matches) — {res.ambiguity_hint(r)}", r)
     _device().shell(f"input tap {r.x} {r.y}", timeout=config.SHELL_TIMEOUT_FAST)
     if settle:
         time.sleep(SETTLE_S)
@@ -95,8 +103,9 @@ def _tap_any(labels: list[str], settle: bool = True, index=None) -> dict:
             if index is not None:
                 out["index"] = index
             return out
-    raise StepFailed(f"tap_any: none of {labels} resolved uniquely (tried: {tried})"
-                     + (f" with index {index}" if index is not None else ""))
+    raise _failed_on(f"tap_any: none of {labels} resolved uniquely (tried: {tried})"
+                     + (f" with index {index}" if index is not None else ""),
+                     r if tried else None)
 
 
 def _set_text(label: str, value: str, hide_keyboard: bool = True, index=None) -> dict:
@@ -206,10 +215,10 @@ def _long_press(label, x, y, duration_ms: int = 1000, index=None) -> dict:
         if getattr(r, "out_of_range", False):
             raise _out_of_range("long_press", label, index, r)
         if not r.found:
-            raise StepFailed(f"long_press: '{label}' not found ({r.reason})")
+            raise _failed_on(f"long_press: '{label}' not found ({r.reason})", r)
         if r.ambiguous:
-            raise StepFailed(f"long_press: '{label}' ambiguous ({r.matches} matches)"
-                             f" — {res.ambiguity_hint(r)}")
+            raise _failed_on(f"long_press: '{label}' ambiguous ({r.matches} matches)"
+                             f" — {res.ambiguity_hint(r)}", r)
         x, y, tiebreak = r.x, r.y, r.tiebreak
         target = f"'{label}'"
     else:
