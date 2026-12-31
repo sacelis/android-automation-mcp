@@ -30,6 +30,8 @@ _MAX_LIST = 10
 _EDGE = 0.14
 # Under this surviving share of the previous content, it is a new screen.
 _NEW_SCREEN_BELOW = 0.4
+# Named elements listed for a dialog that fills a new screen.
+_MAX_DIALOG_LIST = 30
 
 
 def _flatten(node: UiNode) -> list[UiNode]:
@@ -227,6 +229,13 @@ def _fmt_diffs(diffs: dict) -> str:
     return "; ".join(parts)
 
 
+def _app_dialogs(snap: dict) -> list:
+    """Visible dialog windows of the snapshot, system overlays left out."""
+    return [w for w in snap["window_info"].get("windows", [])
+            if w.get("isDialog") and w.get("visible")
+            and w.get("package", "") not in ("com.android.systemui", "com.google.android.tts")]
+
+
 def _screen_summary(snap: dict, max_lines: int = 6) -> str:
     """Compact after-state summary from describe_screen (title, tabs, key lines)."""
     try:
@@ -238,22 +247,53 @@ def _screen_summary(snap: dict, max_lines: int = 6) -> str:
         return snap.get("activity", "")
 
 
+def _full_summary(snap: dict) -> str:
+    """The whole describe_screen output, or "" when the tree cannot be described."""
+    try:
+        from .analysis import describe_screen
+        full = describe_screen(snap.get("xml", ""), _app_dialogs(snap))
+    except Exception:
+        return ""
+    return "" if full.startswith("_(") else full
+
+
+def _dialog_contents(snap: dict) -> list[str]:
+    """Every named element of a dialog: the summary caps its labels and actions."""
+    named = sorted((n for n in snap["nodes"] if n.text or n.content_desc or n.hint),
+                   key=_bounds_y)
+    lines = [f"**dialog contents ({len(named)})**"]
+    lines += [f"  {_label(n)} @{n.bounds}" for n in named[:_MAX_DIALOG_LIST]]
+    if len(named) > _MAX_DIALOG_LIST:
+        lines.append(f"  … and {len(named) - _MAX_DIALOG_LIST} more")
+    return lines
+
+
 def render(before: dict, after: dict) -> str:
-    """Compact git-diff-style rendering of two snapshots."""
+    """Compact git-diff-style rendering of two snapshots.
+
+    On a new screen the added/removed/modified lists mostly repeat the screen
+    itself, so the full screen summary replaces them. Updates keep the lists.
+    """
     c = diff(before, after)
+    changed = c["added"] or c["removed"] or c["modified"] or "activity" in c
+    kind = screen_change(before, after) if changed else ""
+    full = _full_summary(after) if kind == "new screen" else ""
     lines = ["## UI diff", ""]
     lines.append("after:")
-    lines.append(_screen_summary(after))
+    lines.append(full or _screen_summary(after))
     lines.append("")
 
-    changed = c["added"] or c["removed"] or c["modified"] or "activity" in c
     if changed and "dialog" not in c:   # the dialog line already says what happened
-        lines.append(f"- **screen**: {screen_change(before, after)}")
+        lines.append(f"- **screen**: {kind}")
     if "dialog" in c:
         lines.append(f"- **dialog {c['dialog']}**")
     if "activity" in c:
         lines.append(f"- **activity**: {c['activity'][0]} → {c['activity'][1]}")
 
+    if full:
+        if c.get("dialog") == "opened" or _app_dialogs(after):
+            lines.extend(_dialog_contents(after))
+        c = dict(c, added=[], removed=[], modified=[])
     if c["added"]:
         lines.append(f"**+ added ({len(c['added'])})**")
         for n in c["added"][:_MAX_LIST]:
@@ -273,7 +313,7 @@ def render(before: dict, after: dict) -> str:
         if len(c["modified"]) > _MAX_LIST:
             lines.append(f"  ~ … and {len(c['modified']) - _MAX_LIST} more")
 
-    if not (c["added"] or c["removed"] or c["modified"] or "dialog" in c or "activity" in c):
+    if not (changed or "dialog" in c):
         lines.append("- no visible changes")
     lines.append("")
     lines.append(f"elements: {c['elements_before']} → {c['elements_after']} "

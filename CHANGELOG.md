@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Smaller results (#35): a UI diff on a new screen returns the full screen description instead of the added/removed/modified lists (a dialog also lists its named elements); updates are unchanged.
+- Smaller results (#35): `run_flow_with_recovery` and paused `run_flow` results omit empty step fields; a paused result no longer repeats the fallbacks tried (see `prior_attempts`) or an `element` that only repeats `failed_label`.
 - `act` steps fail fast (#35): a label that is not found no longer triggers derived fallbacks (up to 8 scrolls and back). `self_heal: true` on a step, explicit `fallbacks`, or a `scroll_to` step opt in; `wait_until` and `scroll_to` also lose their 0.5 s retry in `act`; `assert` keeps it. `run_flow` is unchanged.
 - `act` returns the screen when a step fails, even with `return_screen: none`, and reuses the failed tap lookup's tree instead of dumping again (#35).
 - The `act` schema and examples chain label steps with no `wait` between them; the docs recommend `wait_until` only for slow content (#35).
