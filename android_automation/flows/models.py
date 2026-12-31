@@ -127,6 +127,7 @@ class FlowResult:
     warnings: list = field(default_factory=list)        # "<step path>: <note>" one-liners (non-fatal)
     # The tree the last condition evaluation dumped (engine-internal, never serialized).
     last_tree: Optional[str] = None
+    failure_tree: Optional[str] = None                  # screen the run failed on; not serialized
 
     @property
     def ok(self) -> bool:

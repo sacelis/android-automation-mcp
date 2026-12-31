@@ -127,8 +127,13 @@ Ask your agent, or call the tools yourself, in this order:
    `act` runs several steps in one call:
 
    ```json
-   {"steps": [{"tap_text": "Network & internet"}, {"wait": 0.5}, {"assert": "Internet"}]}
+   {"steps": [{"tap_text": "Network & internet"}, {"tap_text": "Internet"}]}
    ```
+
+   A tap by label already settles 0.8 s, so chain label steps directly. Add
+   `wait_until` only for slow content (network, loading), as each poll costs a UI
+   dump; coordinate taps do not settle. A missing label fails at once and returns the
+   screen; put `self_heal: true` on a step to let it scroll for the label.
 
 4. **Run a flow.** A flow is a YAML file you can commit and re-run. Check it without a
    device using `validate_flow`, then `run_flow`. Runnable examples for the stock Settings

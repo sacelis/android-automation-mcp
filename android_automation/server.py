@@ -191,10 +191,10 @@ _CONSOLIDATED = [
     ),
     Tool(
         name="act",
-        description="Run steps in ONE call; a line each. Steps: tap (label/x,y)/long_press/swipe (finger dir)/scroll/scroll_to_end/pinch (out=zoom in)/set_text/scroll_to/press_key/open_link/assert/assert_log/wait/wait_until + shorthands {tap_text:X}, {wait:0.6}, {assert:Total}.",
+        description="Run steps in ONE call: tap (label/x,y)/long_press/swipe (finger dir)/scroll/scroll_to_end/pinch (out=zoom in)/set_text/scroll_to/press_key/open_link/assert/assert_log/wait/wait_until, {tap_text:X}. Missing label fails; self_heal:true scrolls.",
         inputSchema=_schema(
             ["steps"],
-            steps={"type": "array", "items": {"type": "object"}, "description": 'e.g. [{tap_text:"X"},{wait:0.6}]'},
+            steps={"type": "array", "items": {"type": "object"}, "description": 'e.g. [{tap_text:"X"},{tap_text:"Y"}]'},
             stop_on_failure={"type": "boolean", "description": "Stop at first failure (default true)"},
             return_screen={"type": "string", "enum": ["summary", "none", "tree"]},
             step_timeout_s={"type": "number", "description": "Clamp for wait/wait_until (default 10)"},

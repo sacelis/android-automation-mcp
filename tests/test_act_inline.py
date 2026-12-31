@@ -134,6 +134,10 @@ def test_act_can_skip_the_screen_read(monkeypatch, fake_engine):
         return "should not run"
 
     monkeypatch.setattr("android_automation.analysis.describe_screen", boom)
+    # A passing run: a failed step returns the screen even with "none" (#35).
+    import android_automation.flows as flows_pkg
+    monkeypatch.setattr(flows_pkg, "run_flow",
+                        lambda flow, *a, **kw: FlowResult(name=flow.name, status="passed"))
     out = json.loads(tools.handle_act({"steps": [{"tap_text": "A"}], "return_screen": "none"})[0].text)
     assert "screen" not in out
     assert called["n"] == 0
