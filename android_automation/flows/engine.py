@@ -443,6 +443,7 @@ def run_flow(
     result.elapsed_s = time.time() - start
     result.final_vars = ctx.vars
     result.last_tree = ctx.last_tree
+    result.failure_tree = ctx.failed_tree
     return result
 
 
@@ -766,10 +767,14 @@ def _run_step(step: dict, index: int, ctx: FlowContext, run_dir: Path,
     fb_tried: list[str] = []
     failed = False
     notes_mark = len(ctx.notes)
+    screen_tree: str | None = None
+    ctx.failed_tree = None
     ctx.step_label = f"step {index} ({outcome.segment})"
 
     def record(exc: Exception) -> None:
         """Fill the failure fields of ``outcome`` from ``exc``."""
+        nonlocal screen_tree
+        screen_tree = getattr(exc, "screen_tree", None)
         if isinstance(exc, _Nested):
             inner = exc.failure
             failure = dict(inner)
@@ -845,6 +850,10 @@ def _run_step(step: dict, index: int, ctx: FlowContext, run_dir: Path,
     outcome.elapsed_s = time.time() - start
     if action in _SCREEN_CHANGING or fb_tried:
         ctx.last_tree = None  # the screen may have moved: the dumped tree is stale
+    if fb_tried or not failed:
+        ctx.failed_tree = None  # something ran after the failing lookup
+    elif screen_tree:
+        ctx.failed_tree = screen_tree
     # Drain the notes this step raised (children have already drained theirs).
     outcome.note = "; ".join(ctx.notes[notes_mark:])
     del ctx.notes[notes_mark:]

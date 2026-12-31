@@ -15,7 +15,11 @@ device (see [DEVICES.md](DEVICES.md)).
    diff (added, removed and modified nodes, dialog and activity transitions, and
    whether it is a `new screen` or an `update`)
    by default, so a follow-up tree read is rarely needed. Pass `diff: false` to get
-   only a one-line result.
+   only a one-line result. On a `new screen` the node lists are left out: the diff
+   carries the whole screen description instead, plus the screen, activity and
+   dialog lines and the element counts. A dialog that fills the new screen also
+   lists its named elements (up to 30). An `update` keeps the added, removed and
+   modified lists.
 
 Take a `screenshot` only when you need pixels (WebViews, canvases, games); the
 tree and the description are cheaper and more precise. The server only controls the
@@ -63,7 +67,7 @@ device. It does not interpret images.
 | `set_text` | Clear the field, type, dismiss the keyboard. `label=` focuses that field first. ASCII only. |
 | `press_key` | A key by name (`BACK`, `HOME`, `ENTER`, `DELETE`, `TAB`, `SPACE`, `DPAD_*`, `VOLUME_*`, `POWER`, `MENU`) or by numeric keycode. |
 | `input_pin` | Tap a numeric PIN on a 3x4 numpad. |
-| `act` | Run an inline step list in one call; one line per step plus the screen afterwards. Takes the flow steps, including `open_link` (deeplinks) and `assert_log`. See [FLOWS.md](FLOWS.md). |
+| `act` | Run an inline step list in one call; one line per step plus the screen afterwards. Takes the flow steps, including `open_link` (deeplinks) and `assert_log`. A missing label fails at once (`self_heal: true` on a step scrolls for it; `assert` keeps one short retry); a failed step returns the screen even with `return_screen: none`. See [FLOWS.md](FLOWS.md). |
 
 `tap_text`, `tap_any`, `set_text` and `scroll_to_text` take an optional `index` to
 choose one of several matches: `"first"`, `"last"`, or a 1-based number (`-1` is the

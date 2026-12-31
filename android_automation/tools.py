@@ -2307,11 +2307,13 @@ def handle_act(args: dict) -> list:
 
     Failure is never hidden: each step reports ok/failed, steps after a failure
     are reported `skipped`, and `stop_on_failure=false` records the failure and
-    continues. `step_timeout_s` clamps `wait`/`wait_until` so a condition that
+    continues. A missing label fails at once (no derived fallbacks, except the
+    short `assert` retry) unless the step sets `self_heal: true`; a failure
+    returns the screen. `step_timeout_s` clamps `wait`/`wait_until` so a condition that
     never comes true cannot burn the whole MCP timeout.
     """
     from .flows import run_flow
-    from .flows.inline import steps_to_flow
+    from .flows.inline import fail_fast, steps_to_flow
     from . import analysis as _analysis
 
     raw_steps = args.get("steps") or []
@@ -2319,7 +2321,7 @@ def handle_act(args: dict) -> list:
         return [TextContent(type="text", text=to_json({
             "status": "error",
             "message": "steps must be a non-empty list",
-            "example": [{"tap_text": "Coca cola"}, {"wait": 0.6},
+            "example": [{"tap_text": "Coca cola"},
                         {"set_text": {"label": "Qty", "value": "2"}}],
         }))]
 
@@ -2362,6 +2364,7 @@ def handle_act(args: dict) -> list:
             "status": "invalid_steps", "errors": errors[:5],
             "error_count": len(errors)}))]
 
+    flow.steps = fail_fast(flow.steps)
     started = time.time()
     result = run_flow(flow)
     elapsed = round(time.time() - started, 2)
@@ -2403,12 +2406,15 @@ def handle_act(args: dict) -> list:
     if result.error:
         payload["error"] = str(result.error)[:200]
 
-    if screen_mode != "none":
+    # A failure carries the screen even with "none", so the caller can correct
+    # itself in one call. Not when the device is lost (status "error").
+    if screen_mode != "none" or (failed and result.status != "error"):
         try:
+            tree = result.failure_tree  # None: the screen may have changed, dump
             if screen_mode == "tree":
-                payload["screen"] = vt.xml_to_markdown(vt.get_view_xml())
+                payload["screen"] = vt.xml_to_markdown(tree or vt.get_view_xml())
             else:
-                payload["screen"] = _analysis.describe_screen()
+                payload["screen"] = _analysis.describe_screen(tree)
         except Exception as exc:
             payload["screen_error"] = str(exc)[:120]
 
@@ -2537,6 +2543,45 @@ def _load_flow_or_invalid(target: str):
             "error": str(exc), "errors": []}))]
 
 
+# Step fields that say nothing when empty.
+_EMPTY_STEP_FIELDS = ("name", "captures", "children", "fallbacks_tried")
+
+
+def _compact_steps(steps: list) -> list:
+    out = []
+    for step in steps:
+        step = {k: v for k, v in step.items() if v or k not in _EMPTY_STEP_FIELDS}
+        if "children" in step:
+            step["children"] = _compact_steps(step["children"])
+        out.append(step)
+    return out
+
+
+def _compact_flow_report(report: dict) -> dict:
+    """Drop empty step fields and, on a paused run, repeated recovery data.
+
+    ``prior_attempts`` already lists the fallbacks tried, and an ``element`` built
+    from the failed label repeats ``failed_label``. Nothing here is read back on
+    resume (only ``run_id`` and ``failed_step_index`` are).
+    """
+    report["steps"] = _compact_steps(report.get("steps") or [])
+    rc = report.get("recovery_context")
+    if report.get("status") != "needs_recovery" or not rc:
+        return report
+    rc = dict(rc)
+    label = rc.get("failed_label")
+    if rc.get("element") == {"label": label, "search_type": "text", "search_value": label}:
+        del rc["element"]
+    tried = rc.get("fallbacks_tried")
+    if rc.get("prior_attempts") == [{"kind": "fallback", "result": t} for t in tried or []]:
+        rc.pop("fallbacks_tried", None)
+        for step in report["steps"]:
+            if step.get("fallbacks_tried") == tried:
+                del step["fallbacks_tried"]
+    report["recovery_context"] = rc
+    return report
+
+
 def handle_run_flow(args: dict) -> list:
     from .flows import run_flow
     target = args.get("path_or_name") or args.get("flow") or ""
@@ -2564,7 +2609,10 @@ def handle_run_flow(args: dict) -> list:
                               max_iterations=args.get("max_iterations"),
                               recovery=bool(args.get("recovery")) or resume_from is not None or bool(run_id),
                               validated=True)
-        return [TextContent(type="text", text=to_json(result.to_dict()))]
+        report = result.to_dict()
+        if report.get("status") == "needs_recovery":
+            report = _compact_flow_report(report)
+        return [TextContent(type="text", text=to_json(report))]
     except Exception as exc:
         return [TextContent(type="text", text=to_json({
             "status": "error", "ok": False, "flow": target, "error": f"{type(exc).__name__}: {exc}"}))]
@@ -2659,7 +2707,7 @@ def handle_run_flow_with_recovery(args: dict) -> list:
                               test_patch=test_patch, recovery=True,
                               run_id=run_id, max_iterations=max_iterations,
                               validated=True)
-        report = result.to_dict()
+        report = _compact_flow_report(result.to_dict())
 
         if report.get("status") == "needs_recovery":
             rc = report.get("recovery_context") or {}
